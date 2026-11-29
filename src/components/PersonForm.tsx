@@ -10,6 +10,8 @@ import { PhotoGallery } from './PhotoGallery';
 import { usePhotoDraft } from '../hooks/usePhotoQueue';
 import { focusOnOpen, useOpenForm } from '../hooks/useOpenForm';
 import { CemeteryInput } from './CemeteryInput';
+import { MentionTextarea } from './MentionTextarea';
+import { resolveTypedMentions } from '../lib/mentions';
 
 interface PersonFormProps {
   person: Person;
@@ -123,7 +125,7 @@ export function PersonForm({ person, isNew = false, onSave, onCancel, notionPage
     if (Object.keys(found).length) return false;
     // A placeholder saved with no name stays a placeholder: it keeps the gender-matching "Nieznany" name and no name parts, which would otherwise display as "?".
     const nameless = !fullName;
-    const details: PersonDetails = { name: nameless ? unknownPersonName(values.gender ?? 'U') : fullName, givenNames: nameless ? undefined : values.givenNames.trim(), birthSurname: nameless ? undefined : values.birthSurname.trim(), marriedSurname: nameless ? undefined : values.marriedSurname.trim(), gender: values.gender ?? 'U', birthDate: optional(values.birthDate), deathDate: values.deceased ? optional(values.deathDate) ?? (deceasedByAge(person) ? undefined : 'nieznana') : undefined, birthPlace: optional(values.birthPlace), deathPlace: values.deceased ? optional(values.deathPlace) : undefined, graveId: (values.deceased && graveId) || undefined, biography: optional(values.biography) };
+    const details: PersonDetails = { name: nameless ? unknownPersonName(values.gender ?? 'U') : fullName, givenNames: nameless ? undefined : values.givenNames.trim(), birthSurname: nameless ? undefined : values.birthSurname.trim(), marriedSurname: nameless ? undefined : values.marriedSurname.trim(), gender: values.gender ?? 'U', birthDate: optional(values.birthDate), deathDate: values.deceased ? optional(values.deathDate) ?? (deceasedByAge(person) ? undefined : 'nieznana') : undefined, birthPlace: optional(values.birthPlace), deathPlace: values.deceased ? optional(values.deathPlace) : undefined, graveId: (values.deceased && graveId) || undefined, biography: optional(resolveTypedMentions(values.biography, people)) };
     const grave = values.deceased && graveId ? { id: graveId, details: { name: graveTitle(undefined, [...buriedWith, { ...person, ...details }]), cemetery: optional(graveValues.cemetery), info: optional(graveValues.info) } } : undefined;
     photoDraft.keep(values.deceased ? photoOwners : [person.id]);
     onSave(details, grave);
@@ -178,7 +180,7 @@ export function PersonForm({ person, isNew = false, onSave, onCancel, notionPage
       )}
       {gravesEnabled && values.deceased && <GraveField person={person} people={people} graves={graves} graveId={graveId} isNewGrave={isNewGrave} values={graveValues} buriedWith={buriedWith} withPhotos={notionPageId !== undefined} onChoose={chooseGrave} onChange={setGrave} />}
       <Field label="Biografia">
-        <textarea value={values.biography} onChange={(e) => set('biography', e.target.value)} rows={6} className={`${inputClass} resize-y leading-relaxed`} />
+        <MentionTextarea value={values.biography} onChange={(value) => set('biography', value)} people={people} excludeId={person.id} rows={6} className={`${inputClass} resize-y leading-relaxed`} />
       </Field>
       <div className="flex items-center justify-end gap-2 pt-1">
         <button type="button" onClick={onCancel} className="h-8 rounded-md px-3 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900">Anuluj</button>

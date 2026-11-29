@@ -18,6 +18,8 @@ export class NotionError extends Error {
 
 export interface NotionRichText {
   plain_text: string;
+  type?: string;
+  mention?: { type: string; page?: { id: string } };
 }
 
 export type NotionPropertyValue = { id: string } & (

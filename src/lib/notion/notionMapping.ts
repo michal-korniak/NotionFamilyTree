@@ -1,7 +1,8 @@
 import { unionKey, type DateColumns, type Gender, type GraveDetails, type GraveRecord, type NotionLink, type Person, type StoredPhoto, type UnionDetails, type UnionRecord } from '../../types/person';
-import { NotionClient, NotionError, type NotionPage, type NotionPropertyValue } from './notionClient';
+import { NotionClient, NotionError, type NotionPage, type NotionPropertyValue, type NotionRichText } from './notionClient';
 import { readPhotoColumns } from './notionPhotos';
 import { formatPartialDate, isUnknownDate, parsePartialDate, type DateQualifier } from '../dates';
+import { mentionToken, splitMentions } from '../mentions';
 
 // Property names of the "Drzewo" workspace (a MyHeritage import): an "Osoby" database of people, a "Związki" database of couples and a "Groby" database of graves.
 // Ojciec/Matka are two-way relations mirrored by the two "Dzieci" properties, Osoby.Związki mirrors Związki.Partnerzy and Osoby.Grób mirrors
@@ -49,7 +50,7 @@ export const GRAVES = {
 } as const;
 
 // Bump when the import starts reading another column, so the next refresh reads every page again instead of only the edited ones.
-export const NOTION_FIELDS_VERSION = 7;
+export const NOTION_FIELDS_VERSION = 8;
 
 export const PHOTO_PROPERTIES = [PEOPLE.photos] as const;
 export const GRAVE_PHOTO_PROPERTIES = [GRAVES.photos] as const;
@@ -97,6 +98,17 @@ function text(value: NotionPropertyValue | undefined): string | undefined {
   const parts = value.type === 'title' ? (value as { title: { plain_text: string }[] }).title : value.type === 'rich_text' ? (value as { rich_text: { plain_text: string }[] }).rich_text : null;
   const joined = parts?.map((p) => p.plain_text).join('').trim();
   return joined || undefined;
+}
+
+// Page mentions of people in Osoby become @[name](personId) mentions; any other mention keeps the text Notion shows for it.
+function textWithMentions(value: NotionPropertyValue | undefined, toIds: ToPersonIds): string | undefined {
+  if (value?.type !== 'rich_text') return text(value);
+  const parts = (value as { rich_text: NotionRichText[] }).rich_text.map((part) => {
+    const pageId = part.type === 'mention' && part.mention?.type === 'page' ? part.mention.page?.id : undefined;
+    const personId = pageId ? toIds([pageId])[0] : undefined;
+    return personId ? mentionToken(part.plain_text, personId) : part.plain_text;
+  });
+  return parts.join('').trim() || undefined;
 }
 
 function selectName(value: NotionPropertyValue | undefined): string | undefined {
@@ -211,7 +223,7 @@ async function personRecord(client: NotionClient, page: NotionPage, personId: st
     parents: toIds([...await relationIds(client, page, PEOPLE.father), ...await relationIds(client, page, PEOPLE.mother)]),
     children: toIds([...await relationIds(client, page, PEOPLE.childrenA), ...await relationIds(client, page, PEOPLE.childrenB)]),
     spouses: [],
-    biography: text(p[PEOPLE.notes]),
+    biography: textWithMentions(p[PEOPLE.notes], toIds),
     givenNames: text(p[PEOPLE.givenNames]) ?? '',
     birthSurname: text(p[PEOPLE.birthSurname]) ?? '',
     marriedSurname: text(p[PEOPLE.marriedSurname]) ?? '',
@@ -398,6 +410,27 @@ function sameUnion(a: UnionRecord, b: UnionRecord | undefined): boolean {
 
 const RICH_TEXT_CHUNK = 2000;
 
+type RichTextItem = { type: 'text'; text: { content: string } } | { type: 'mention'; mention: { type: 'page'; page: { id: string } } };
+
+export type PageIdOf = (personId: string) => string | undefined;
+
+// A mention of someone without a Notion page yet is written as plain "@name"; the push sends the biography again once every page exists.
+function richTextWithMentions(value: string | undefined, pageIdOf: PageIdOf): RichTextItem[] {
+  if (!value) return [];
+  const items: RichTextItem[] = [];
+  let pending = '';
+  for (const segment of splitMentions(value)) {
+    const pageId = segment.kind === 'mention' ? pageIdOf(segment.personId) : undefined;
+    if (segment.kind === 'mention' && pageId) {
+      items.push(...richText(pending));
+      pending = '';
+      items.push({ type: 'mention', mention: { type: 'page', page: { id: pageId } } });
+    } else pending += segment.kind === 'text' ? segment.text : `@${segment.label}`;
+  }
+  items.push(...richText(pending));
+  return items;
+}
+
 function richText(value: string | undefined) {
   if (!value) return [];
   const chunks: { type: 'text'; text: { content: string } }[] = [];
@@ -451,7 +484,7 @@ export const DETAIL_FIELDS = ['name', 'givenNames', 'birthSurname', 'marriedSurn
 export type DetailField = (typeof DETAIL_FIELDS)[number];
 
 // Only the given fields are sent: rewriting an unchanged rich-text property would flatten any formatting, links or mentions it has in Notion.
-export function detailProperties(person: Person, fields: readonly DetailField[] = DETAIL_FIELDS, dateColumns?: DateColumns): Record<string, unknown> {
+export function detailProperties(person: Person, fields: readonly DetailField[] = DETAIL_FIELDS, dateColumns?: DateColumns, pageIdOf: PageIdOf = () => undefined): Record<string, unknown> {
   const gender = genderToNotion[person.gender];
   const all: Record<DetailField, Record<string, unknown>> = {
     name: { [PEOPLE.name]: { title: richText(person.name) } },
@@ -460,7 +493,7 @@ export function detailProperties(person: Person, fields: readonly DetailField[] 
     birthPlace: { [PEOPLE.birthPlace]: { rich_text: richText(person.birthPlace) } },
     deathDate: dateProperties(PEOPLE.deathDate, PEOPLE.deathPrecision, person.deathDate, dateColumns),
     deathPlace: { [PEOPLE.deathPlace]: { rich_text: richText(person.deathPlace) } },
-    biography: { [PEOPLE.notes]: { rich_text: richText(person.biography) } },
+    biography: { [PEOPLE.notes]: { rich_text: richTextWithMentions(person.biography, pageIdOf) } },
     givenNames: { [PEOPLE.givenNames]: { rich_text: richText(person.givenNames) } },
     birthSurname: { [PEOPLE.birthSurname]: { rich_text: richText(person.birthSurname) } },
     marriedSurname: { [PEOPLE.marriedSurname]: { rich_text: richText(person.marriedSurname) } },

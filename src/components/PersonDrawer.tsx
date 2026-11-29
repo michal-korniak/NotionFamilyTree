@@ -15,6 +15,8 @@ import { GRAVES, PEOPLE } from '../lib/notion/notionMapping';
 import { buriedIn } from '../lib/graves';
 import { PhotoGallery } from './PhotoGallery';
 import { LinkedText } from './LinkedText';
+import { MentionText } from './MentionText';
+import { mentionsOf } from '../lib/mentions';
 import { usePhotosContext } from '../hooks/usePhotoQueue';
 
 export interface PersonEditActions {
@@ -95,6 +97,7 @@ function PersonDetailsView({ person, people, graves, relationToMe, actions, onSe
   const age = computeAge(person);
   const showBorn = hasKnownDate(person.birthDate) || Boolean(person.birthPlace);
   const showDied = hasKnownDate(person.deathDate) || Boolean(person.deathPlace);
+  const mentions = useMemo(() => mentionsOf(people, person.id), [people, person.id]);
   return (
     <>
       <div className="flex items-center gap-4">
@@ -137,7 +140,22 @@ function PersonDetailsView({ person, people, graves, relationToMe, actions, onSe
         </Section>
       )}
 
-      {person.biography && <Section title="Biografia"><p className="text-sm leading-relaxed whitespace-pre-wrap text-zinc-700 dark:text-zinc-300"><LinkedText text={person.biography} /></p></Section>}
+      {person.biography && <Section title="Biografia"><p className="text-sm leading-relaxed whitespace-pre-wrap text-zinc-700 dark:text-zinc-300"><MentionText text={person.biography} people={people} onSelect={onSelect} /></p></Section>}
+
+      {mentions.length > 0 && (
+        <Section title="Wzmianki w innych biografiach">
+          <ul className="space-y-2">
+            {mentions.map(({ person: author, excerpt }, index) => (
+              <li key={`${author.id}:${index}`}>
+                <button type="button" onClick={() => onSelect(author.id)} className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-left transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900">
+                  <span className="block text-xs font-medium text-zinc-800 dark:text-zinc-200">{displayName(author)} <span className="font-normal text-zinc-500">{formatLifeYears(author)}</span></span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">„{excerpt}”</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
     </>
   );
 }

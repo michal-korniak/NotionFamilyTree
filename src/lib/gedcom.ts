@@ -1,5 +1,6 @@
 import { unionKey, type GraveDetails, type PeopleById, type Person, type UnionDetails } from '../types/person';
 import { isDeceased, polishMonth } from './dates';
+import { stripMentions } from './mentions';
 
 // GEDCOM 5.5.1 (the version MyHeritage, Ancestry, FamilySearch and Gramps all read). Photos are left out: Notion's file links expire
 // after an hour, so they would be dead in the file.
@@ -121,7 +122,7 @@ export function toGedcom(people: PeopleById, unions: Record<string, UnionDetails
     lines.push(...(death.length ? death : isDeceased(person, now) ? ['1 DEAT Y'] : []));
     const grave = person.graveId ? graves[person.graveId] : undefined;
     lines.push(...event('BURI', undefined, grave?.cemetery, grave?.info?.trim() ? textLines(2, 'NOTE', grave.info.trim()) : []));
-    if (person.biography?.trim()) lines.push(...textLines(1, 'NOTE', person.biography.trim()));
+    if (person.biography?.trim()) lines.push(...textLines(1, 'NOTE', stripMentions(person.biography.trim())));
     familyList.forEach((family, index) => {
       if (family.partners.includes(person.id)) lines.push(`1 FAMS ${familyRef(index)}`);
       if (family.children.includes(person.id)) lines.push(`1 FAMC ${familyRef(index)}`);

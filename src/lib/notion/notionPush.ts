@@ -4,6 +4,7 @@ import { applyPhotoChanges, makeThumbnail, type PhotoAdd } from './notionPhotos'
 import type { PhotoOp } from '../photoQueue';
 import { addRelation, deletePerson, removeRelation } from '../treeEdits';
 import { buriedIn, graveTitle } from '../graves';
+import { hasMentions } from '../mentions';
 import { DETAIL_FIELDS, detailProperties, externalIdProperty, graveProperties, graveProperty, graveTitleProperty, parentProperties, unionDetailProperties, unionProperties, unionTitleProperty, type DetailField } from './notionMapping';
 
 export type ChangeKind = 'create' | 'restore' | 'update' | 'trash' | 'union-create' | 'union-rename' | 'union-update' | 'union-trash' | 'grave-create' | 'grave-update' | 'grave-trash' | 'photos';
@@ -285,6 +286,7 @@ export async function pushToNotion(token: string, link: NotionLink, current: Peo
   const result = (error?: string): PushResult => ({ link: { ...link, pageIds, externalIds, unions, graves, photos, baseline: [...baseline.values()] }, applied, error });
   const titleOf = (id: string) => graveTitle(currentGraves[id], buriedIn(current, id));
   const graveRecordOf = (id: string, pageId = graves[id]!.pageId): GraveRecord => { const { cemetery, info } = currentGraves[id] ?? {}; return { pageId, name: titleOf(id), cemetery, info }; };
+  const pageIdOf = (personId: string) => pageIds[personId];
   const graveRelation = (person: Person) => graveProperty(person.graveId ? graves[person.graveId]?.pageId : undefined);
   const setSpouses = (id: string, update: (spouses: string[]) => string[]) => { const base = baseline.get(id); if (base) baseline.set(id, { ...base, spouses: update(base.spouses) }); };
 
@@ -299,10 +301,10 @@ export async function pushToNotion(token: string, link: NotionLink, current: Peo
 
     // Pages are created without relations first, so every person has a page id before any relation points at them.
     for (const person of [...p.created, ...p.restored]) {
-      if (pageIds[person.id] && p.restored.includes(person)) await client.updatePage(pageIds[person.id]!, { in_trash: false, properties: detailProperties(person, filledDetailFields(person), link.dateColumns) });
+      if (pageIds[person.id] && p.restored.includes(person)) await client.updatePage(pageIds[person.id]!, { in_trash: false, properties: detailProperties(person, filledDetailFields(person), link.dateColumns, pageIdOf) });
       else {
         const externalId = newExternalId(knownExternalIds);
-        const page = await client.createPage(link.dataSourceId, { ...detailProperties(person, filledDetailFields(person), link.dateColumns), ...externalIdProperty(externalId) });
+        const page = await client.createPage(link.dataSourceId, { ...detailProperties(person, filledDetailFields(person), link.dateColumns, pageIdOf), ...externalIdProperty(externalId) });
         pageIds[person.id] = page.id;
         externalIds[person.id] = externalId;
         knownExternalIds.add(externalId);
@@ -313,13 +315,15 @@ export async function pushToNotion(token: string, link: NotionLink, current: Peo
 
     const parentRelations = (person: Person) => parentProperties(person.parents.filter((id) => pageIds[id]).map((id) => ({ pageId: pageIds[id]!, gender: current.get(id)?.gender ?? 'U' })));
     for (const person of [...p.created, ...p.restored]) {
-      if (person.parents.length || person.graveId) await client.updatePage(pageIds[person.id]!, { properties: { ...parentRelations(person), ...(person.graveId ? graveRelation(person) : {}) } });
+      // Biographies go again when they mention someone: the first pass may have run before the mentioned person had a page.
+      const mentions = hasMentions(person.biography);
+      if (person.parents.length || person.graveId || mentions) await client.updatePage(pageIds[person.id]!, { properties: { ...parentRelations(person), ...(person.graveId ? graveRelation(person) : {}), ...(mentions ? detailProperties(person, ['biography'], link.dateColumns, pageIdOf) : {}) } });
       baseline.set(person.id, { ...person, spouses: [] });
       step();
     }
 
     for (const { person, fields, parents, grave } of p.updated) {
-      await client.updatePage(pageIds[person.id]!, { properties: { ...detailProperties(person, fields, link.dateColumns), ...(parents ? parentRelations(person) : {}), ...(grave ? graveRelation(person) : {}) } });
+      await client.updatePage(pageIds[person.id]!, { properties: { ...detailProperties(person, fields, link.dateColumns, pageIdOf), ...(parents ? parentRelations(person) : {}), ...(grave ? graveRelation(person) : {}) } });
       baseline.set(person.id, { ...person, spouses: baseline.get(person.id)?.spouses ?? [] });
       step();
     }
