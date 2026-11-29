@@ -3,7 +3,7 @@ import type { Gender, GraveDetails, PeopleById, Person } from '../types/person';
 import type { PersonDetails } from '../lib/treeEdits';
 import { isDeceased, isUnknownDate, parseYear } from '../lib/dates';
 import { DateField } from './DateField';
-import { composeName, displayName, nameParts } from '../lib/names';
+import { composeName, displayName, isUnknownPerson, nameParts, unknownPersonName } from '../lib/names';
 import { GRAVES, PEOPLE } from '../lib/notion/notionMapping';
 import { buriedIn, cemeteryGroups, closenessTo, graveTitle, newGraveId } from '../lib/graves';
 import { PhotoGallery } from './PhotoGallery';
@@ -49,9 +49,9 @@ function toGraveValues(grave: GraveDetails | undefined): GraveValues {
 
 type DateErrors = Partial<Record<'birthDate' | 'deathDate', string>>;
 
-function validate(values: FormValues, dateErrors: DateErrors): FormErrors {
+function validate(values: FormValues, dateErrors: DateErrors, namelessAllowed: boolean): FormErrors {
   const errors: FormErrors = {};
-  if (!values.givenNames.trim() && !values.birthSurname.trim() && !values.marriedSurname.trim()) errors.givenNames = 'Podaj imię albo nazwisko.';
+  if (!namelessAllowed && !values.givenNames.trim() && !values.birthSurname.trim() && !values.marriedSurname.trim()) errors.givenNames = 'Podaj imię albo nazwisko.';
   if (!values.gender) errors.gender = 'Wybierz płeć.';
   if (dateErrors.birthDate) errors.birthDate = dateErrors.birthDate;
   if (!values.deceased) return errors;
@@ -118,10 +118,12 @@ export function PersonForm({ person, isNew = false, onSave, onCancel, notionPage
 
   const submit = (event?: FormEvent): boolean => {
     event?.preventDefault();
-    const found = validate(values, dateErrors);
+    const found = validate(values, dateErrors, isUnknownPerson(person));
     setErrors(found);
     if (Object.keys(found).length) return false;
-    const details: PersonDetails = { name: fullName, givenNames: values.givenNames.trim(), birthSurname: values.birthSurname.trim(), marriedSurname: values.marriedSurname.trim(), gender: values.gender ?? 'U', birthDate: optional(values.birthDate), deathDate: values.deceased ? optional(values.deathDate) ?? (deceasedByAge(person) ? undefined : 'nieznana') : undefined, birthPlace: optional(values.birthPlace), deathPlace: values.deceased ? optional(values.deathPlace) : undefined, graveId: (values.deceased && graveId) || undefined, biography: optional(values.biography) };
+    // A placeholder saved with no name stays a placeholder: it keeps the gender-matching "Nieznany" name and no name parts, which would otherwise display as "?".
+    const nameless = !fullName;
+    const details: PersonDetails = { name: nameless ? unknownPersonName(values.gender ?? 'U') : fullName, givenNames: nameless ? undefined : values.givenNames.trim(), birthSurname: nameless ? undefined : values.birthSurname.trim(), marriedSurname: nameless ? undefined : values.marriedSurname.trim(), gender: values.gender ?? 'U', birthDate: optional(values.birthDate), deathDate: values.deceased ? optional(values.deathDate) ?? (deceasedByAge(person) ? undefined : 'nieznana') : undefined, birthPlace: optional(values.birthPlace), deathPlace: values.deceased ? optional(values.deathPlace) : undefined, graveId: (values.deceased && graveId) || undefined, biography: optional(values.biography) };
     const grave = values.deceased && graveId ? { id: graveId, details: { name: graveTitle(undefined, [...buriedWith, { ...person, ...details }]), cemetery: optional(graveValues.cemetery), info: optional(graveValues.info) } } : undefined;
     photoDraft.keep(values.deceased ? photoOwners : [person.id]);
     onSave(details, grave);

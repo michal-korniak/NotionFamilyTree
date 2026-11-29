@@ -5,7 +5,7 @@ import { UnionForm } from './UnionForm';
 import { formatLifeYears, isDeceased } from '../lib/dates';
 import { Avatar } from './Avatar';
 import { displayName } from '../lib/names';
-import { RelativePicker } from './RelativePicker';
+import { RelativePicker, type UnknownRelativeOption } from './RelativePicker';
 import { LinkedText } from './LinkedText';
 import type { NewPersonNames } from '../lib/treeEdits';
 import { relationStyles, type Relation } from '../lib/relationColors';
@@ -14,14 +14,15 @@ export interface RelativeEditing {
   exclude: ReadonlySet<string>;
   addLabel: string;
   canAdd: boolean;
-  onAdd: (id: string, secondParentId?: string | null) => string | null;
-  onCreate: (names: NewPersonNames, gender: Gender, secondParentId?: string | null) => string | null;
-  suggestedSurname?: string;
+  onAdd: (id: string, secondParentId?: string | null, siblingIds?: string[]) => string | null;
+  onCreate: (names: NewPersonNames, gender: Gender, secondParentId?: string | null, siblingIds?: string[]) => string | null;
   onRemove: (id: string) => void;
   // When the new relative's gender follows from the relation (a spouse of a man is a woman), the picker does not ask for it.
   presetGender?: Gender;
   // Offered as the other parent when adding a child (the person's spouses); the first one is preselected.
   secondParents?: { id: string; label: string }[];
+  unknown?: UnknownRelativeOption;
+  alsoForSiblings?: { id: string; label: string }[];
 }
 
 interface RelativeListProps {
@@ -52,7 +53,7 @@ export function RelativeList({ title, relation, ids, people, onSelect, editing, 
           </button>
         )}
       </h3>
-      {editing && picking && <RelativePicker people={people} exclude={editing.exclude} placeholder="Szukaj albo wpisz nowe imię…" onPick={editing.onAdd} onCreate={editing.onCreate} presetGender={editing.presetGender} suggestedSurname={editing.suggestedSurname} secondParents={editing.secondParents} onClose={() => setPicking(false)} />}
+      {editing && picking && <RelativePicker people={people} exclude={editing.exclude} placeholder="Szukaj osoby…" onPick={editing.onAdd} onCreate={editing.onCreate} presetGender={editing.presetGender} secondParents={editing.secondParents} unknown={editing.unknown} alsoForSiblings={editing.alsoForSiblings} onClose={() => setPicking(false)} />}
       {relatives.length === 0 ? (
         !picking && <p className="rounded-md border border-dashed border-zinc-200 px-3 py-2 text-xs text-zinc-400 dark:border-zinc-800">Brak</p>
       ) : (

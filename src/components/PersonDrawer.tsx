@@ -5,7 +5,7 @@ import { siblingIds, type NewPersonNames, type PersonDetails, type RelativeKind 
 import { computeAge, formatDate, formatLifeYears, hasKnownDate, isDeceased } from '../lib/dates';
 import { relativesOf } from '../lib/relationships';
 import { Avatar } from './Avatar';
-import { displayName, maidenName } from '../lib/names';
+import { displayName, maidenName, type UnknownRelativeKind } from '../lib/names';
 import { GenderBadge } from './GenderBadge';
 import { IconButton } from './IconButton';
 import { PersonForm } from './PersonForm';
@@ -22,8 +22,9 @@ export interface PersonEditActions {
   onCancelEdit: () => void;
   onSaveDetails: (details: PersonDetails, grave?: { id: string; details: GraveDetails }) => void;
   onDelete: () => void;
-  onAddRelation: (kind: RelativeKind, otherId: string, secondParentId?: string | null) => string | null;
-  onCreateRelative: (kind: RelativeKind, names: NewPersonNames, gender: Gender, secondParentId?: string | null) => string | null;
+  onAddRelation: (kind: RelativeKind, otherId: string, secondParentId?: string | null, siblingIds?: string[]) => string | null;
+  onCreateRelative: (kind: RelativeKind, names: NewPersonNames, gender: Gender, secondParentId?: string | null, siblingIds?: string[]) => string | null;
+  onCreateUnknownRelative: (kind: UnknownRelativeKind, gender: Gender, secondParentId?: string | null, siblingIds?: string[]) => string | null;
   onRemoveRelation: (kind: RelativeKind, otherId: string) => void;
 }
 
@@ -60,6 +61,11 @@ function Fact({ icon, label, children }: { icon: ReactNode; label: string; child
       </div>
     </div>
   );
+}
+
+// The gender a new relative most likely has when it is the counterpart of someone known: the other parent, or a partner.
+function oppositeGender(gender: Gender | undefined): Gender | undefined {
+  return gender === 'M' ? 'F' : gender === 'F' ? 'M' : undefined;
 }
 
 function withPlace(date: string | undefined, place: string | undefined) {
@@ -152,11 +158,10 @@ function DeleteConfirmation({ person, onCancel, onConfirm }: { person: Person; o
 function DrawerBody({ person, people, graves, gravesEnabled, editing, isNew, describeUnion, unions, relationToMe, notionPageId, onShowConnection, onConnectWith, actions, onSelect, onShowFamily, onClose }: Omit<PersonDrawerProps, 'person' | 'open'> & { person: Person }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const siblings = useMemo(() => siblingIds(people, person.id), [people, person.id]);
+  const siblingsWithoutSecondParent = useMemo(() => siblings.flatMap((id) => { const sibling = people.get(id); return sibling && sibling.parents.length < 2 ? [{ id, label: displayName(sibling) }] : []; }), [people, siblings]);
   const exclude = useMemo(() => new Set([person.id, ...relativesOf(person), ...siblings]), [person, siblings]);
 
-  const father = person.gender === 'M' ? person : person.spouses.map((id) => people.get(id)).find((spouse) => spouse?.gender === 'M');
-  const childSurname = father?.marriedSurname || father?.birthSurname;
-  const relationEditing = (kind: RelativeKind, addLabel: string, canAdd = true): RelativeEditing => ({ exclude, addLabel, canAdd, onAdd: (id) => actions.onAddRelation(kind, id), onCreate: (names, gender) => actions.onCreateRelative(kind, names, gender), suggestedSurname: kind === 'siblings' ? person.birthSurname : kind === 'children' ? childSurname : undefined, onRemove: (id) => actions.onRemoveRelation(kind, id) });
+  const relationEditing = (kind: RelativeKind, addLabel: string, canAdd = true): RelativeEditing => ({ exclude, addLabel, canAdd, onAdd: (id) => actions.onAddRelation(kind, id), onCreate: (names, gender) => actions.onCreateRelative(kind, names, gender), onRemove: (id) => actions.onRemoveRelation(kind, id) });
 
   return (
     <>
@@ -191,10 +196,10 @@ function DrawerBody({ person, people, graves, gravesEnabled, editing, isNew, des
           </div>
         )} />}
         {!editing && <div className="space-y-4">
-          <RelativeList title="Rodzice" relation="parent" ids={person.parents} people={people} onSelect={onSelect} editing={relationEditing('parents', 'Dodaj rodzica', person.parents.length < 2)} />
-          <RelativeList title="Związki" relation="spouse" ids={person.spouses} people={people} onSelect={onSelect} editing={{ ...relationEditing('spouses', 'Dodaj partnera'), presetGender: person.gender === 'M' ? 'F' : person.gender === 'F' ? 'M' : undefined }} describe={describeUnion ? (spouseId) => describeUnion(person.id, spouseId) : undefined} unionEditor={{ get: (spouseId) => unions.get(person.id, spouseId), save: (spouseId, details) => unions.save(person.id, spouseId, details) }} />
-          <RelativeList title="Rodzeństwo" ids={siblings} people={people} onSelect={onSelect} editing={relationEditing('siblings', 'Dodaj rodzeństwo')} />
-          <RelativeList title="Dzieci" relation="child" ids={person.children} people={people} onSelect={onSelect} editing={{ ...relationEditing('children', 'Dodaj dziecko'), secondParents: person.spouses.filter((id) => people.has(id)).map((id) => ({ id, label: displayName(people.get(id)!) })), onAdd: (id, secondParentId) => actions.onAddRelation('children', id, secondParentId), onCreate: (names, gender, secondParentId) => actions.onCreateRelative('children', names, gender, secondParentId) }} />
+          <RelativeList title="Rodzice" relation="parent" ids={person.parents} people={people} onSelect={onSelect} editing={{ ...relationEditing('parents', 'Dodaj rodzica', person.parents.length < 2), onAdd: (id, _, siblingIds) => actions.onAddRelation('parents', id, null, siblingIds), onCreate: (names, gender, _, siblingIds) => actions.onCreateRelative('parents', names, gender, null, siblingIds), unknown: { kind: 'parents', onCreate: (gender, _, siblingIds) => actions.onCreateUnknownRelative('parents', gender, null, siblingIds) }, alsoForSiblings: siblingsWithoutSecondParent, presetGender: person.parents.length === 1 ? oppositeGender(people.get(person.parents[0]!)?.gender) : undefined }} />
+          <RelativeList title="Związki" relation="spouse" ids={person.spouses} people={people} onSelect={onSelect} editing={{ ...relationEditing('spouses', 'Dodaj partnera'), unknown: { kind: 'spouses', onCreate: (gender) => actions.onCreateUnknownRelative('spouses', gender) }, presetGender: oppositeGender(person.gender) }} describe={describeUnion ? (spouseId) => describeUnion(person.id, spouseId) : undefined} unionEditor={{ get: (spouseId) => unions.get(person.id, spouseId), save: (spouseId, details) => unions.save(person.id, spouseId, details) }} />
+          <RelativeList title="Rodzeństwo" ids={siblings} people={people} onSelect={onSelect} editing={{ ...relationEditing('siblings', 'Dodaj rodzeństwo'), unknown: { kind: 'siblings', onCreate: (gender) => actions.onCreateUnknownRelative('siblings', gender) } }} />
+          <RelativeList title="Dzieci" relation="child" ids={person.children} people={people} onSelect={onSelect} editing={{ ...relationEditing('children', 'Dodaj dziecko'), secondParents: person.spouses.filter((id) => people.has(id)).map((id) => ({ id, label: displayName(people.get(id)!) })), onAdd: (id, secondParentId) => actions.onAddRelation('children', id, secondParentId), onCreate: (names, gender, secondParentId) => actions.onCreateRelative('children', names, gender, secondParentId), unknown: { kind: 'children', onCreate: (gender, secondParentId) => actions.onCreateUnknownRelative('children', gender, secondParentId) } }} />
         </div>}
       </div>
     </>

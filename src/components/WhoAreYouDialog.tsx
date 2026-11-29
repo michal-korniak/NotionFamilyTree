@@ -3,7 +3,7 @@ import { Search, UserPlus, UserRound } from 'lucide-react';
 import type { Gender, PeopleById } from '../types/person';
 import { formatLifeYears, isDeceased } from '../lib/dates';
 import { searchPeople } from '../lib/search';
-import { displayName } from '../lib/names';
+import { displayName, isUnknownPerson } from '../lib/names';
 import { Avatar } from './Avatar';
 
 interface WhoAreYouDialogProps {
@@ -22,7 +22,7 @@ export function WhoAreYouDialog({ people, currentMeId, onChoose, onCreate, onCan
   const [givenNames, setGivenNames] = useState('');
   const [surname, setSurname] = useState('');
   const [gender, setGender] = useState<Gender | null>(null);
-  const results = useMemo(() => (query.trim() ? searchPeople(people, query, MAX_RESULTS) : [...people.values()].sort((a, b) => a.name.localeCompare(b.name, 'pl')).slice(0, MAX_RESULTS)), [people, query]);
+  const results = useMemo(() => (query.trim() ? searchPeople(people, query, MAX_RESULTS) : [...people.values()].filter((person) => !isUnknownPerson(person)).sort((a, b) => a.name.localeCompare(b.name, 'pl')).slice(0, MAX_RESULTS)), [people, query]);
 
   const submitCreate = (event: FormEvent) => {
     event.preventDefault();

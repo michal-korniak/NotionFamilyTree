@@ -1,4 +1,4 @@
-import type { Person } from '../types/person';
+import type { Gender, Person } from '../types/person';
 
 type NameSource = Pick<Person, 'name' | 'givenNames' | 'birthSurname' | 'marriedSurname'>;
 
@@ -43,4 +43,23 @@ export function composeName(parts: NameParts): string {
   const birth = parts.birthSurname.trim();
   const married = parts.marriedSurname.trim();
   return married && birth && married !== birth ? `${base} (z d. ${birth})` : base;
+}
+
+export type UnknownRelativeKind = 'parents' | 'children' | 'spouses' | 'siblings';
+
+// A placeholder is named by grammatical gender only, with no role: it is a daughter to one person and a mother to another, and the tree shows that role beside the name.
+const UNKNOWN_NAMES: Record<Gender, string> = { M: 'Nieznany', F: 'Nieznana', U: 'Nieznany' };
+
+// Names placeholders were given before; they still mark a placeholder.
+const FORMER_UNKNOWN_NAMES = ['Nieznane', 'Nieznany mężczyzna', 'Nieznana kobieta', 'Nieznana osoba', 'Nieznany ojciec', 'Nieznana matka', 'Nieznany rodzic', 'Nieznany syn', 'Nieznana córka', 'Nieznane dziecko', 'Nieznany mąż', 'Nieznana żona', 'Nieznany partner', 'Nieznany brat', 'Nieznana siostra', 'Nieznane rodzeństwo'];
+
+const unknownNames = new Set([...Object.values(UNKNOWN_NAMES), ...FORMER_UNKNOWN_NAMES]);
+
+export function unknownPersonName(gender: Gender): string {
+  return UNKNOWN_NAMES[gender];
+}
+
+// Placeholders only connect real people (a parent shared by siblings, a child linking a parent to grandchildren, the other parent of someone's children). They are recognised by their name alone, so they stay placeholders after a round trip through Notion.
+export function isUnknownPerson(person: Pick<Person, 'name'>): boolean {
+  return unknownNames.has(person.name.trim());
 }

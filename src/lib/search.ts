@@ -1,5 +1,5 @@
 import type { PeopleById, Person } from '../types/person';
-import { displayName } from './names';
+import { displayName, isUnknownPerson } from './names';
 
 export function normalizeForSearch(text: string): string {
   return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toLowerCase();
@@ -10,7 +10,7 @@ export function searchPeople(people: PeopleById, query: string, limit: number, e
   if (!terms.length) return [];
   const matches: { person: Person; score: number }[] = [];
   for (const person of people.values()) {
-    if (exclude.has(person.id)) continue;
+    if (exclude.has(person.id) || isUnknownPerson(person)) continue;
     // The shown name comes first so its first word ranks highest; the stored Notion name is searched too, so either spelling finds the person ("?" included).
     const name = normalizeForSearch(`${displayName(person)} ${person.name}`);
     if (!terms.every((t) => name.includes(t))) continue;

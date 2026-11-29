@@ -3,7 +3,7 @@ import { useFamilyTree, type FamilyTreeController } from './hooks/useFamilyTree'
 import { useTheme, type Theme } from './hooks/useTheme';
 import { computeLayout } from './lib/layout';
 import { computeStats } from './lib/stats';
-import { addRelative, createPerson, createRelative, deletePerson, removeRelative, updatePersonDetails, withSecondParent, type EditResult } from './lib/treeEdits';
+import { addRelative, createPerson, createRelative, createUnknownRelative, deletePerson, removeRelative, updatePersonDetails, withParentForSiblings, withSecondParent, type EditResult, type RelativeKind } from './lib/treeEdits';
 import { StartScreen } from './components/StartScreen';
 import { WhoAreYouDialog } from './components/WhoAreYouDialog';
 import { ContextMenu, type ContextMenuItem } from './components/ContextMenu';
@@ -302,6 +302,7 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
   const actions = useMemo<PersonEditActions>(() => {
     const id = drawerId ?? '';
     const apply = (result: EditResult) => { if (!result.ok) return result.error; commit(result.people); return null; };
+    const withRelatives = (result: EditResult, relativeId: string | undefined, kind: RelativeKind, secondParentId?: string | null, siblingIds?: string[]) => (kind === 'children' ? withSecondParent(result, relativeId, secondParentId) : kind === 'parents' ? withParentForSiblings(result, relativeId, siblingIds) : result);
     return {
       onStartEdit: () => setEditingId(id),
       onCancelEdit: () => { setEditingId(null); if (id === newPersonId) { commit(deletePerson(people, id)); setNewPersonId(null); close(); } },
@@ -312,8 +313,9 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
         if (id === newPersonId) setNewPersonId(null);
       },
       onDelete: () => { commit(deletePerson(people, id)); close(); },
-      onAddRelation: (kind, otherId, secondParentId) => apply(withSecondParent(addRelative(people, id, kind, otherId), otherId, kind === 'children' ? secondParentId : null)),
-      onCreateRelative: (kind, names, gender, secondParentId) => { const created = createRelative(people, id, kind, names, gender); return apply(withSecondParent(created, created.ok ? created.id : undefined, kind === 'children' ? secondParentId : null)); },
+      onAddRelation: (kind, otherId, secondParentId, siblingIds) => apply(withRelatives(addRelative(people, id, kind, otherId), otherId, kind, secondParentId, siblingIds)),
+      onCreateRelative: (kind, names, gender, secondParentId, siblingIds) => { const created = createRelative(people, id, kind, names, gender); return apply(withRelatives(created, created.ok ? created.id : undefined, kind, secondParentId, siblingIds)); },
+      onCreateUnknownRelative: (kind, gender, secondParentId, siblingIds) => { const created = createUnknownRelative(people, id, kind, gender); return apply(withRelatives(created, created.ok ? created.id : undefined, kind, secondParentId, siblingIds)); },
       onRemoveRelation: (kind, otherId) => commit(removeRelative(people, id, kind, otherId)),
     };
   }, [drawerId, people, commit, close, newPersonId, tree.graves, updateGrave]);

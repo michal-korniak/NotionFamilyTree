@@ -1,5 +1,5 @@
 import type { Gender, PeopleById, Person } from '../types/person';
-import { composeName } from './names';
+import { composeName, unknownPersonName, type UnknownRelativeKind } from './names';
 
 export type RelationKind = 'parents' | 'children' | 'spouses';
 
@@ -96,8 +96,6 @@ export function removeRelation(people: PeopleById, id: string, kind: RelationKin
 
 export type RelativeKind = RelationKind | 'siblings';
 
-const UNKNOWN_PARENT_NAME = 'Nieznany rodzic';
-
 export function siblingIds(people: PeopleById, id: string): string[] {
   const siblings = new Set<string>();
   for (const parentId of people.get(id)?.parents ?? []) people.get(parentId)?.children.forEach((childId) => siblings.add(childId));
@@ -121,7 +119,7 @@ export function addSibling(people: PeopleById, id: string, otherId: string): Edi
   let current = people;
   let parentIds = person.parents;
   if (parentIds.length === 0) {
-    const created = createPerson(current, { name: UNKNOWN_PARENT_NAME, gender: 'U' });
+    const created = createPerson(current, { name: unknownPersonName('U'), gender: 'U' });
     const linked = addRelation(created.people, id, 'parents', created.id);
     if (!linked.ok) return linked;
     current = linked.people;
@@ -162,10 +160,27 @@ export function createRelative(people: PeopleById, id: string, kind: RelativeKin
   return result.ok ? { ...result, id: newId } : result;
 }
 
+export function createUnknownRelative(people: PeopleById, id: string, kind: UnknownRelativeKind, gender: Gender): EditResult & { id?: string } {
+  const { people: withNew, id: newId } = createPerson(people, { name: unknownPersonName(gender), gender });
+  const result = addRelative(withNew, id, kind, newId);
+  return result.ok ? { ...result, id: newId } : result;
+}
+
 // A child added to one parent is also given the chosen second parent (usually the spouse). If that link is impossible — e.g. the child
 // already has two parents — the child keeps just the first parent rather than the whole addition failing.
 export function withSecondParent(result: EditResult, childId: string | undefined, secondParentId: string | null | undefined): EditResult {
   if (!result.ok || !childId || !secondParentId) return result;
   const linked = addRelation(result.people, secondParentId, 'children', childId);
   return linked.ok ? linked : result;
+}
+
+// A parent added to someone can also be given to their siblings; a sibling who cannot take the parent (e.g. already has two) is skipped rather than failing the whole addition.
+export function withParentForSiblings(result: EditResult, parentId: string | undefined, siblingIds: readonly string[] = []): EditResult {
+  if (!result.ok || !parentId) return result;
+  let people = result.people;
+  for (const siblingId of siblingIds) {
+    const linked = addRelation(people, siblingId, 'parents', parentId);
+    if (linked.ok) people = linked.people;
+  }
+  return { ok: true, people };
 }
