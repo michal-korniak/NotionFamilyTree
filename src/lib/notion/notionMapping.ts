@@ -17,8 +17,6 @@ export const PEOPLE = {
   deathPrecision: 'Data śmierci – dokładność',
   deathPlace: 'Miejsce śmierci',
   grave: 'Grób',
-  // The older per-person file column; photos added now go to the Zdjęcia database, which can show one photo on many people.
-  photos: 'Zdjęcie',
   photoPages: 'Na zdjęciach',
   notes: 'Notatki',
   father: 'Ojciec',
@@ -63,16 +61,13 @@ export const PHOTOS = {
 } as const;
 
 // Bump when the import starts reading another column, so the next refresh reads every page again instead of only the edited ones.
-export const NOTION_FIELDS_VERSION = 9;
+export const NOTION_FIELDS_VERSION = 10;
 
-export const PHOTO_PROPERTIES = [PEOPLE.photos] as const;
 export const GRAVE_PHOTO_PROPERTIES = [GRAVES.photos] as const;
 export const SHARED_PHOTO_PROPERTIES = [PHOTOS.file] as const;
 
-// The page and photo columns behind a photo owner: a person, a grave or a Zdjęcia page (their ids never clash).
+// The page and photo columns behind a photo owner: a grave or a Zdjęcia page (their ids never clash).
 export function photoOwnerPage(link: NotionLink, ownerId: string): { pageId: string; properties: readonly string[] } | undefined {
-  const personPage = link.pageIds[ownerId];
-  if (personPage) return { pageId: personPage, properties: PHOTO_PROPERTIES };
   const gravePage = link.graves?.[ownerId]?.pageId;
   if (gravePage) return { pageId: gravePage, properties: GRAVE_PHOTO_PROPERTIES };
   const photoPage = link.photoPages?.[ownerId]?.pageId;
@@ -206,8 +201,6 @@ export async function importNotionDatabase(token: string, inputId: string, onPro
     link.pageIds[personId] = page.id;
     const externalId = text(page.properties[PEOPLE.externalId]);
     if (externalId) link.externalIds[personId] = externalId;
-    const photos = readPhotoColumns(page, PHOTO_PROPERTIES);
-    if (Object.keys(photos).length) link.photos![personId] = photos;
   }
   for (const page of photoPages) {
     link.photoPages![page.id] = await photoRecord(client, page, toIds);
@@ -424,7 +417,6 @@ export async function refreshNotionDatabase(token: string, link: NotionLink, onP
     changedRecords.set(personId, await personRecord(client, page, personId, toIds, toGraveId));
     const externalId = text(page.properties[PEOPLE.externalId]);
     if (externalId) externalIds[personId] = externalId; else delete externalIds[personId];
-    notePhotos(personId, readPhotoColumns(page, PHOTO_PROPERTIES));
     // Tagging someone from the Osoby side may leave the Zdjęcia page's last_edited_time as it was, so the person's own side of the relation decides.
     if (link.photosDataSourceId) {
       const onPhotos = new Set((await relationIds(client, page, PEOPLE.photoPages)).map((pageId) => photoIdByPage.get(pageId)));

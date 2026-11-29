@@ -4,10 +4,10 @@ import type { PersonDetails } from '../lib/treeEdits';
 import { isDeceased, isUnknownDate, parseYear } from '../lib/dates';
 import { DateField } from './DateField';
 import { composeName, displayName, isUnknownPerson, nameParts, unknownPersonName } from '../lib/names';
-import { GRAVES, PEOPLE } from '../lib/notion/notionMapping';
+import { GRAVES } from '../lib/notion/notionMapping';
 import { buriedIn, cemeteryGroups, closenessTo, graveTitle, newGraveId } from '../lib/graves';
 import { PhotoGallery } from './PhotoGallery';
-import { usePhotoDraft, usePhotosContext } from '../hooks/usePhotoQueue';
+import { usePhotoDraft } from '../hooks/usePhotoQueue';
 import { focusOnOpen, useOpenForm } from '../hooks/useOpenForm';
 import { CemeteryInput } from './CemeteryInput';
 import { MentionTextarea } from './MentionTextarea';
@@ -97,7 +97,6 @@ export function PersonForm({ person, isNew = false, onSave, onCancel, notionPage
   const isNewGrave = graveId !== '' && !graves[graveId];
   const photoOwners = graveId ? [person.id, graveId] : [person.id];
   const photoDraft = usePhotoDraft(photoOwners);
-  const { shared } = usePhotosContext();
   const buriedWith = useMemo(() => (graveId ? buriedIn(people, graveId).filter((other) => other.id !== person.id) : []), [people, graveId, person.id]);
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => setValues((v) => ({ ...v, [key]: value }));
@@ -158,7 +157,6 @@ export function PersonForm({ person, isNew = false, onSave, onCancel, notionPage
           ))}
         </div>
       </Field>
-      {notionPageId !== undefined && !shared && <PhotoField label="Zdjęcia"><PhotoGallery personId={person.id} property={PEOPLE.photos} addLabel="Dodaj zdjęcie" /></PhotoField>}
       <Field label="Data urodzenia" error={dateErrors.birthDate ? undefined : errors.birthDate}>
         <DateField value={values.birthDate} onChange={(value, error) => setDate('birthDate', value, error)} invalid={Boolean(errors.birthDate)} />
       </Field>

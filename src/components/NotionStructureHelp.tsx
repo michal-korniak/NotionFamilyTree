@@ -16,8 +16,6 @@ const peopleColumns: Column[] = [
   [PEOPLE.deathPrecision, 'Wybór', 'dokładność daty; Unknown: zmarł, data nieznana'],
   [PEOPLE.deathPlace, 'Tekst'],
   [PEOPLE.photoPages, 'Relacja z bazą Zdjęcia', `opcjonalna; druga strona relacji „${PHOTOS.people}”`],
-  [PEOPLE.photos, 'Pliki i multimedia', 'starsza kolumna zdjęć osoby, tylko do odczytu, gdy jest baza Zdjęcia'],
-  [thumbnailColumn(PEOPLE.photos), 'Pliki i multimedia', 'miniatury zdjęć ze starszej kolumny'],
   [PEOPLE.grave, 'Relacja z bazą Groby', `opcjonalna; druga strona relacji „${GRAVES.buried}”`],
   [PEOPLE.notes, 'Tekst'],
   [PEOPLE.father, 'Relacja z bazą Osoby', 'kolumna wymagana; relacja dwustronna'],

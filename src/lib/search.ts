@@ -5,7 +5,7 @@ export function normalizeForSearch(text: string): string {
   return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').toLowerCase();
 }
 
-export function searchPeople(people: PeopleById, query: string, limit: number, exclude: ReadonlySet<string> = new Set()): Person[] {
+export function searchPeople(people: PeopleById, query: string, limit = Infinity, exclude: ReadonlySet<string> = new Set()): Person[] {
   const terms = normalizeForSearch(query).split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   const matches: { person: Person; score: number }[] = [];

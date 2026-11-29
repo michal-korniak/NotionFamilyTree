@@ -7,8 +7,6 @@ import { searchPeople } from '../lib/search';
 import { Avatar } from './Avatar';
 import { displayName } from '../lib/names';
 
-const MAX_RESULTS = 8;
-const MAX_PHONE_RESULTS = 30;
 
 interface SearchBarProps {
   people: PeopleById;
@@ -38,7 +36,10 @@ function DesktopSearch({ people, onSelect }: SearchBarProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
-  const results = useMemo(() => searchPeople(people, query, MAX_RESULTS), [people, query]);
+  const results = useMemo(() => searchPeople(people, query), [people, query]);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  useEffect(() => { listRef.current?.children[activeIndex]?.scrollIntoView({ block: 'nearest' }); }, [activeIndex]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -75,7 +76,7 @@ function DesktopSearch({ people, onSelect }: SearchBarProps) {
       <input ref={inputRef} type="search" value={query} placeholder="Szukaj…" role="combobox" aria-expanded={showResults} aria-controls={listId} aria-autocomplete="list" onChange={(e) => { setQuery(e.target.value); setActiveIndex(0); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={handleKeyDown} className="h-9 w-full rounded-md border border-zinc-200 bg-white pr-12 pl-8 text-sm outline-none transition-colors placeholder:text-zinc-400 focus:border-zinc-400 focus:ring-2 focus:ring-zinc-200 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:border-zinc-600 dark:focus:ring-zinc-800 [&::-webkit-search-cancel-button]:hidden" />
       <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-zinc-200 px-1.5 font-mono text-[10px] text-zinc-400 dark:border-zinc-700">Ctrl K</kbd>
       {showResults && (
-        <ul id={listId} role="listbox" className="absolute top-full right-0 left-0 z-50 mt-1 max-h-80 overflow-auto rounded-lg border border-zinc-200 bg-white p-1 shadow-lg dark:border-zinc-800 dark:bg-zinc-900">
+        <ul ref={listRef} id={listId} role="listbox" className="absolute top-full right-0 left-0 z-50 mt-1 max-h-80 overflow-auto rounded-lg border border-zinc-200 bg-white p-1 shadow-lg dark:border-zinc-800 dark:bg-zinc-900">
           {results.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500">Brak wyników dla „{query.trim()}”</li>}
           {results.map((person, index) => (
             <li key={person.id} role="option" aria-selected={index === activeIndex} onMouseDown={(e) => { e.preventDefault(); choose(person); }} onMouseEnter={() => setActiveIndex(index)} className={`flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 ${index === activeIndex ? 'bg-zinc-100 dark:bg-zinc-800' : ''}`}>
@@ -93,7 +94,7 @@ function DesktopSearch({ people, onSelect }: SearchBarProps) {
 // A dropdown under a field squeezed into the top bar has no room on a phone and closes when the keyboard steals focus, so a phone gets the whole screen.
 function PhoneSearch({ people, onSelect, onClose }: SearchBarProps & { onClose: () => void }) {
   const [query, setQuery] = useState('');
-  const results = useMemo(() => searchPeople(people, query, MAX_PHONE_RESULTS), [people, query]);
+  const results = useMemo(() => searchPeople(people, query), [people, query]);
   const trimmed = query.trim();
 
   return (

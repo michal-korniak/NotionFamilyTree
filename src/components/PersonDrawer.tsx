@@ -11,7 +11,7 @@ import { IconButton } from './IconButton';
 import { PersonForm } from './PersonForm';
 import { RelativeList, type RelativeEditing } from './RelativeList';
 import { countOf } from '../lib/plural';
-import { GRAVES, PEOPLE } from '../lib/notion/notionMapping';
+import { GRAVES } from '../lib/notion/notionMapping';
 import { buriedIn } from '../lib/graves';
 import { PhotoGallery } from './PhotoGallery';
 import { EnableSharedPhotos, SharedPhotoGallery } from './SharedPhotoGallery';
@@ -125,7 +125,6 @@ function PersonDetailsView({ person, people, graves, relationToMe, actions, onSe
 
       {shared && <Section title="Zdjęcia"><SharedPhotoGallery personId={person.id} people={people} onSelectPerson={onSelect} /></Section>}
       {createSharedDatabase && <Section title="Wspólne zdjęcia"><EnableSharedPhotos create={createSharedDatabase} /></Section>}
-      {hasPhotos(person.id, PEOPLE.photos) && <Section title={shared ? 'Zdjęcia (stara kolumna)' : 'Zdjęcia'}><PhotoGallery personId={person.id} property={PEOPLE.photos} /></Section>}
 
       {grave && person.graveId && (
         <Section title="Pochówek">
