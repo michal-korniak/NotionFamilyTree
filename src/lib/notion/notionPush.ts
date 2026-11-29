@@ -1,12 +1,13 @@
-import { unionKey, type GraveDetails, type GraveRecord, type NotionLink, type PeopleById, type Person, type UnionDetails } from '../../types/person';
+import { unionKey, type GraveDetails, type GraveRecord, type NotionLink, type PeopleById, type Person, type PhotoDetails, type PhotoRecord, type UnionDetails } from '../../types/person';
 import { NotionClient } from './notionClient';
 import { applyPhotoChanges, makeThumbnail, type PhotoAdd } from './notionPhotos';
 import type { PhotoOp } from '../photoQueue';
 import { addRelation, deletePerson, removeRelation } from '../treeEdits';
 import { buriedIn, graveTitle } from '../graves';
-import { DETAIL_FIELDS, detailProperties, externalIdProperty, graveProperties, graveProperty, graveTitleProperty, parentProperties, unionDetailProperties, unionProperties, unionTitleProperty, type DetailField } from './notionMapping';
+import { peopleOnPhoto, photoTitle, positionsOnPhoto } from '../photos';
+import { DETAIL_FIELDS, detailProperties, externalIdProperty, graveProperties, graveProperty, graveTitleProperty, parentProperties, photoProperties, samePositions, unionDetailProperties, unionProperties, unionTitleProperty, type DetailField } from './notionMapping';
 
-export type ChangeKind = 'create' | 'restore' | 'update' | 'trash' | 'union-create' | 'union-rename' | 'union-update' | 'union-trash' | 'grave-create' | 'grave-update' | 'grave-trash' | 'photos';
+export type ChangeKind = 'create' | 'restore' | 'update' | 'trash' | 'union-create' | 'union-rename' | 'union-update' | 'union-trash' | 'grave-create' | 'grave-update' | 'grave-trash' | 'photo-create' | 'photo-update' | 'photo-trash' | 'photos';
 
 export interface NotionChange {
   kind: ChangeKind;
@@ -57,6 +58,9 @@ interface Plan {
   gravesCreated: string[];
   gravesUpdated: { id: string; fields: string[] }[];
   gravesTrashed: string[];
+  photosCreated: string[];
+  photosUpdated: { id: string; fields: string[] }[];
+  photosTrashed: string[];
 }
 
 // The name is not edited: it follows the people buried in the grave and is rewritten whenever they change.
@@ -72,9 +76,14 @@ function changedUnionFields(before: UnionDetails | undefined, after: UnionDetail
   return (Object.keys(unionFieldLabels) as (keyof UnionDetails)[]).filter((field) => (before?.[field] ?? '') !== (after?.[field] ?? '')).map((field) => unionFieldLabels[field]);
 }
 
-function plan(link: NotionLink, current: PeopleById, unions: Record<string, UnionDetails>, graves: Record<string, GraveDetails>): Plan {
+function changedPhotoFields(before: PhotoRecord, after: PhotoDetails, current: PeopleById): string[] {
+  const people = peopleOnPhoto(after, current);
+  return [...(before.people.length !== people.length || people.some((id) => !before.people.includes(id)) ? ['osoby'] : []), ...((before.caption ?? '') !== (after.caption ?? '') ? ['opis'] : []), ...(!samePositions(before.positions, positionsOnPhoto(after, current)) ? ['kto gdzie'] : [])];
+}
+
+function plan(link: NotionLink, current: PeopleById, unions: Record<string, UnionDetails>, graves: Record<string, GraveDetails>, photos: Record<string, PhotoDetails>): Plan {
   const baseline = new Map(link.baseline.map((p) => [p.id, p]));
-  const result: Plan = { created: [], restored: [], updated: [], trashed: [], unionsCreated: [], unionsRenamed: [], unionsUpdated: [], unionsTrashed: [], gravesCreated: [], gravesUpdated: [], gravesTrashed: [] };
+  const result: Plan = { created: [], restored: [], updated: [], trashed: [], unionsCreated: [], unionsRenamed: [], unionsUpdated: [], unionsTrashed: [], gravesCreated: [], gravesUpdated: [], gravesTrashed: [], photosCreated: [], photosUpdated: [], photosTrashed: [] };
   const renamed = new Set<string>();
   for (const person of current.values()) {
     const base = baseline.get(person.id);
@@ -104,6 +113,16 @@ function plan(link: NotionLink, current: PeopleById, unions: Record<string, Unio
     if (fields.length) result.gravesUpdated.push({ id, fields });
   }
   for (const id of Object.keys(notionGraves)) if (!graves[id]) result.gravesTrashed.push(id);
+
+  const notionPhotos = link.photoPages ?? {};
+  for (const [id, photo] of Object.entries(photos)) {
+    const onPhoto = peopleOnPhoto(photo, current).length > 0;
+    if (!notionPhotos[id]) { if (onPhoto) result.photosCreated.push(id); continue; }
+    if (!onPhoto) { result.photosTrashed.push(id); continue; }
+    const fields = changedPhotoFields(notionPhotos[id], photo, current);
+    if (fields.length) result.photosUpdated.push({ id, fields });
+  }
+  for (const id of Object.keys(notionPhotos)) if (!photos[id]) result.photosTrashed.push(id);
   return result;
 }
 
@@ -111,8 +130,10 @@ const fieldLabels: Record<DetailField, string> = { name: 'imię i nazwisko', giv
 
 const graveName = (id: string, graves: Record<string, GraveDetails>, link: NotionLink, current: PeopleById) => graveTitle(graves[id] ?? link.graves?.[id], buriedIn(current, id));
 
-export function diffNotion(link: NotionLink, current: PeopleById, unions: Record<string, UnionDetails>, graves: Record<string, GraveDetails>): NotionChange[] {
-  const p = plan(link, current, unions, graves);
+const photoName = (id: string, photos: Record<string, PhotoDetails>, link: NotionLink, current: PeopleById) => photoTitle(photos[id] ?? link.photoPages?.[id], current);
+
+export function diffNotion(link: NotionLink, current: PeopleById, unions: Record<string, UnionDetails>, graves: Record<string, GraveDetails>, photos: Record<string, PhotoDetails>): NotionChange[] {
+  const p = plan(link, current, unions, graves, photos);
   const nameOf = (id: string) => current.get(id)?.name ?? link.baseline.find((b) => b.id === id)?.name ?? id;
   const couple = ([a, b]: [string, string]) => `${nameOf(a)} & ${nameOf(b)}`;
   return [
@@ -126,6 +147,9 @@ export function diffNotion(link: NotionLink, current: PeopleById, unions: Record
     ...p.unionsTrashed.map((pair) => ({ kind: 'union-trash' as const, key: unionKey(...pair), label: couple(pair) })),
     ...p.gravesUpdated.map(({ id, fields }) => ({ kind: 'grave-update' as const, key: id, label: graveName(id, graves, link, current), detail: fields.join(', ') })),
     ...p.gravesTrashed.map((id) => ({ kind: 'grave-trash' as const, key: id, label: graveName(id, graves, link, current) })),
+    ...p.photosCreated.map((id) => ({ kind: 'photo-create' as const, key: id, label: photoName(id, photos, link, current) })),
+    ...p.photosUpdated.map(({ id, fields }) => ({ kind: 'photo-update' as const, key: id, label: photoName(id, photos, link, current), detail: fields.join(', ') })),
+    ...p.photosTrashed.map((id) => ({ kind: 'photo-trash' as const, key: id, label: photoName(id, photos, link, current) })),
     ...p.trashed.map((person) => ({ kind: 'trash' as const, key: person.id, label: person.name })),
   ];
 }
@@ -137,6 +161,8 @@ export interface NotionEdits {
   removedUnionKeys: string[];
   changedGraveIds: string[];
   removedGraveIds: string[];
+  changedPhotoIds: string[];
+  removedPhotoIds: string[];
 }
 
 // Local changes to a person, couple or grave that someone else changed or removed in Notion since the last sync. New people cannot clash, and
@@ -145,10 +171,12 @@ export function conflictingChanges(changes: NotionChange[], notion: NotionEdits)
   const people = new Set([...notion.changedPersonIds, ...notion.removedPersonIds]);
   const couples = new Set([...notion.changedUnionKeys, ...notion.removedUnionKeys]);
   const graves = new Set([...notion.changedGraveIds, ...notion.removedGraveIds]);
+  const photos = new Set([...notion.changedPhotoIds, ...notion.removedPhotoIds]);
   return changes.filter((change) => {
     if (change.kind === 'restore' || change.kind === 'update' || change.kind === 'trash') return people.has(change.key);
     if (change.kind.startsWith('union-')) return couples.has(change.key.replace(/:details$/, ''));
     if (change.kind === 'grave-update' || change.kind === 'grave-trash') return graves.has(change.key);
+    if (change.kind === 'photo-update' || change.kind === 'photo-trash') return photos.has(change.key);
     return false;
   });
 }
@@ -159,12 +187,13 @@ export function canRevert(change: NotionChange): boolean {
 }
 
 // Puts one change back to what Notion has (link.baseline and link.unions), keeping both sides of every link in step. Photo changes live in
-// the photo queue and are undone there.
-export function revertChange(change: NotionChange, link: NotionLink, current: PeopleById, unions: Record<string, UnionDetails>, graves: Record<string, GraveDetails>): { people: PeopleById; unions: Record<string, UnionDetails>; graves: Record<string, GraveDetails> } {
+// the photo queue and are undone there; so is the file of a new photo, whose details go here.
+export function revertChange(change: NotionChange, link: NotionLink, current: PeopleById, unions: Record<string, UnionDetails>, graves: Record<string, GraveDetails>, photos: Record<string, PhotoDetails>): { people: PeopleById; unions: Record<string, UnionDetails>; graves: Record<string, GraveDetails>; photos: Record<string, PhotoDetails> } {
   const baseline = new Map(link.baseline.map((person) => [person.id, person]));
   let people = current;
   const nextUnions = { ...unions };
   const nextGraves = { ...graves };
+  const nextPhotos = { ...photos };
   const notionDetails = (key: string): UnionDetails => { const { kind, date, place, notes } = link.unions[key] ?? {}; return { kind, date, place, notes }; };
   const relink = (id: string, kind: 'parents' | 'children' | 'spouses', ids: string[]) => {
     for (const otherId of people.get(id)?.[kind] ?? []) if (!ids.includes(otherId)) people = removeRelation(people, id, kind, otherId);
@@ -218,8 +247,17 @@ export function revertChange(change: NotionChange, link: NotionLink, current: Pe
       nextGraves[change.key] = { name, cemetery, info };
       break;
     }
+    case 'photo-create':
+      delete nextPhotos[change.key];
+      break;
+    case 'photo-update':
+    case 'photo-trash': {
+      const { caption, people: onPhoto = [], positions } = link.photoPages?.[change.key] ?? {};
+      nextPhotos[change.key] = { caption, people: onPhoto, positions };
+      break;
+    }
   }
-  return { people, unions: nextUnions, graves: nextGraves };
+  return { people, unions: nextUnions, graves: nextGraves, photos: nextPhotos };
 }
 
 interface PhotoGroup {
@@ -228,11 +266,11 @@ interface PhotoGroup {
   ops: PhotoOp[];
 }
 
-// Photos of a person or grave that is no longer in the tree are left out: their page is about to go to the trash anyway.
-function photoGroups(ops: PhotoOp[], current: PeopleById, graves: Record<string, GraveDetails>): PhotoGroup[] {
+// Files of a person, grave or photo that is no longer in the tree are left out: their page is about to go to the trash anyway.
+function photoGroups(ops: PhotoOp[], current: PeopleById, graves: Record<string, GraveDetails>, photos: Record<string, PhotoDetails>): PhotoGroup[] {
   const groups = new Map<string, PhotoGroup>();
   for (const op of ops) {
-    if (!current.has(op.personId) && !graves[op.personId]) continue;
+    if (!current.has(op.personId) && !graves[op.personId] && !peopleOnPhoto(photos[op.personId], current).length) continue;
     const key = `${op.personId}|${op.property}`;
     const group = groups.get(key) ?? { personId: op.personId, property: op.property, ops: [] };
     group.ops.push(op);
@@ -241,12 +279,14 @@ function photoGroups(ops: PhotoOp[], current: PeopleById, graves: Record<string,
   return [...groups.values()];
 }
 
-export function photoChanges(ops: PhotoOp[], current: PeopleById, graves: Record<string, GraveDetails>): NotionChange[] {
-  return photoGroups(ops, current, graves).map(({ personId, property, ops: groupOps }) => {
+// The file of a photo added in the app is part of its "photo-create" change, so it is not listed again.
+export function photoChanges(ops: PhotoOp[], current: PeopleById, graves: Record<string, GraveDetails>, photos: Record<string, PhotoDetails>, link: NotionLink): NotionChange[] {
+  return photoGroups(ops, current, graves, photos).filter(({ personId }) => !photos[personId] || link.photoPages?.[personId]).map(({ personId, property, ops: groupOps }) => {
     const added = groupOps.filter((op) => op.kind === 'add').length;
     const removed = groupOps.length - added;
     const counts = [added ? `+${added}` : '', removed ? `−${removed}` : ''].filter(Boolean).join(' ');
-    return { kind: 'photos' as const, key: `${personId}:${property}`, label: current.get(personId)?.name ?? graveTitle(graves[personId], buriedIn(current, personId)), detail: `${property.toLowerCase()} ${counts}` };
+    const label = current.get(personId)?.name ?? (photos[personId] ? photoTitle(photos[personId], current) : graveTitle(graves[personId], buriedIn(current, personId)));
+    return { kind: 'photos' as const, key: `${personId}:${property}`, label, detail: `${property.toLowerCase()} ${counts}` };
   });
 }
 
@@ -257,10 +297,10 @@ function newExternalId(taken: Set<string>): string {
 }
 
 // Each successful request updates the baseline for exactly what it wrote, so after a failure a retry only sends what is still different.
-export async function pushToNotion(token: string, link: NotionLink, current: PeopleById, currentUnions: Record<string, UnionDetails>, currentGraves: Record<string, GraveDetails>, photoOps: PhotoOp[], onProgress: (done: number, total: number) => void, onPhotosSaved: (opIds: string[]) => void): Promise<PushResult> {
+export async function pushToNotion(token: string, link: NotionLink, current: PeopleById, currentUnions: Record<string, UnionDetails>, currentGraves: Record<string, GraveDetails>, currentPhotos: Record<string, PhotoDetails>, photoOps: PhotoOp[], onProgress: (done: number, total: number) => void, onPhotosSaved: (opIds: string[]) => void): Promise<PushResult> {
   const client = new NotionClient(token);
-  const p = plan(link, current, currentUnions, currentGraves);
-  const photoChangeGroups = photoGroups(photoOps, current, currentGraves);
+  const p = plan(link, current, currentUnions, currentGraves, currentPhotos);
+  const photoChangeGroups = photoGroups(photoOps, current, currentGraves, currentPhotos);
   const originalBaseline = new Map(link.baseline.map((person) => [person.id, person]));
   const baseline = new Map(originalBaseline);
   const pageIds = { ...link.pageIds };
@@ -268,6 +308,7 @@ export async function pushToNotion(token: string, link: NotionLink, current: Peo
   const unions = { ...link.unions };
   const photos = { ...link.photos };
   const graves: Record<string, GraveRecord> = { ...link.graves };
+  const photoPages: Record<string, PhotoRecord> = { ...link.photoPages };
   const knownExternalIds = new Set(Object.values(externalIds));
   // Graves whose people change (someone joins, leaves or is renamed) get a new title, like a couple whose partner is renamed.
   const retitled = new Set<string>();
@@ -278,18 +319,29 @@ export async function pushToNotion(token: string, link: NotionLink, current: Peo
     if (person.graveId && (grave || fields.some((field) => field === 'name' || field === 'givenNames' || field === 'birthSurname' || field === 'marriedSurname'))) retitled.add(person.graveId);
   }
   const titleOnly = [...retitled].filter((id) => link.graves?.[id] && currentGraves[id] && !p.gravesUpdated.some((update) => update.id === id));
-  const total = p.gravesCreated.length + p.created.length * 2 + p.restored.length * 2 + p.updated.length + p.unionsCreated.length + p.unionsRenamed.length + p.unionsUpdated.length + p.unionsTrashed.length + p.gravesUpdated.length + titleOnly.length + photoChangeGroups.length + p.gravesTrashed.length + p.trashed.length;
+  const total = p.gravesCreated.length + p.created.length * 2 + p.restored.length * 2 + p.updated.length + p.unionsCreated.length + p.unionsRenamed.length + p.unionsUpdated.length + p.unionsTrashed.length + p.gravesUpdated.length + titleOnly.length + p.photosCreated.length + p.photosUpdated.length + photoChangeGroups.length + p.photosTrashed.length + p.gravesTrashed.length + p.trashed.length;
   let applied = 0;
   const step = () => onProgress(++applied, total);
   // syncedAt stays put: only a refresh may move it, or edits others made since the last refresh would fall outside its window.
-  const result = (error?: string): PushResult => ({ link: { ...link, pageIds, externalIds, unions, graves, photos, baseline: [...baseline.values()] }, applied, error });
+  const result = (error?: string): PushResult => ({ link: { ...link, pageIds, externalIds, unions, graves, photoPages, photos, baseline: [...baseline.values()] }, applied, error });
   const titleOf = (id: string) => graveTitle(currentGraves[id], buriedIn(current, id));
   const graveRecordOf = (id: string, pageId = graves[id]!.pageId): GraveRecord => { const { cemetery, info } = currentGraves[id] ?? {}; return { pageId, name: titleOf(id), cemetery, info }; };
   const graveRelation = (person: Person) => graveProperty(person.graveId ? graves[person.graveId]?.pageId : undefined);
+  const photoRecordOf = (id: string, pageId: string): PhotoRecord => {
+    const people = peopleOnPhoto(currentPhotos[id], current).filter((personId) => pageIds[personId]);
+    const positions = Object.fromEntries(Object.entries(positionsOnPhoto(currentPhotos[id], current)).filter(([personId]) => people.includes(personId)));
+    return { pageId, caption: currentPhotos[id]!.caption, people, ...(Object.keys(positions).length ? { positions } : {}) };
+  };
+  const savePhoto = (id: string) => {
+    const details = currentPhotos[id]!;
+    const positions = positionsOnPhoto(details, current);
+    return photoProperties(details, photoTitle(details, current), peopleOnPhoto(details, current).flatMap((personId) => (pageIds[personId] ? [{ pageId: pageIds[personId]!, position: positions[personId] }] : [])));
+  };
   const setSpouses = (id: string, update: (spouses: string[]) => string[]) => { const base = baseline.get(id); if (base) baseline.set(id, { ...base, spouses: update(base.spouses) }); };
 
   try {
     if ((p.gravesCreated.length || p.gravesUpdated.length || p.gravesTrashed.length) && !link.gravesDataSourceId) throw new Error('W Notion brakuje bazy Groby (relacji „Grób” w bazie Osoby).');
+    if ((p.photosCreated.length || p.photosUpdated.length || p.photosTrashed.length) && !link.photosDataSourceId) throw new Error('W Notion brakuje bazy Zdjęcia (relacji „Na zdjęciach” w bazie Osoby).');
     // Graves come first, so people can point at them.
     for (const id of p.gravesCreated) {
       const page = await client.createPage(link.gravesDataSourceId!, graveProperties(currentGraves[id]!, titleOf(id)));
@@ -369,17 +421,38 @@ export async function pushToNotion(token: string, link: NotionLink, current: Peo
       step();
     }
 
+    // Photo pages come after the people, so everyone on them has a page to point at, and before the files, which go into those pages.
+    for (const id of p.photosCreated) {
+      const page = await client.createPage(link.photosDataSourceId!, savePhoto(id));
+      photoPages[id] = photoRecordOf(id, page.id);
+      step();
+    }
+
+    for (const { id } of p.photosUpdated) {
+      await client.updatePage(photoPages[id]!.pageId, { properties: savePhoto(id) });
+      photoPages[id] = photoRecordOf(id, photoPages[id]!.pageId);
+      step();
+    }
+
     for (const { personId, property, ops } of photoChangeGroups) {
       const adds: PhotoAdd[] = [];
       for (const op of ops) if (op.kind === 'add') adds.push({ blob: op.blob, thumb: op.thumb ?? await makeThumbnail(op.blob), filename: op.filename });
       const removeKeys = ops.flatMap((op) => (op.kind === 'remove' ? [op.fileKey] : []));
-      const listing = await applyPhotoChanges(client, pageIds[personId] ?? graves[personId]!.pageId, property, adds, removeKeys);
+      const listing = await applyPhotoChanges(client, pageIds[personId] ?? graves[personId]?.pageId ?? photoPages[personId]!.pageId, property, adds, removeKeys);
       photos[personId] = { ...photos[personId], [property]: listing };
       onPhotosSaved(ops.map((op) => op.id));
       step();
     }
 
+    for (const id of p.photosTrashed) {
+      await client.updatePage(photoPages[id]!.pageId, { in_trash: true });
+      delete photoPages[id];
+      delete photos[id];
+      step();
+    }
+
     for (const id of p.gravesTrashed) {
+
       await client.updatePage(graves[id]!.pageId, { in_trash: true });
       delete graves[id];
       step();

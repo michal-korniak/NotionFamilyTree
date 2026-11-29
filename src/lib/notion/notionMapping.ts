@@ -1,11 +1,11 @@
-import { unionKey, type DateColumns, type Gender, type GraveDetails, type GraveRecord, type NotionLink, type Person, type StoredPhoto, type UnionDetails, type UnionRecord } from '../../types/person';
+import { unionKey, type DateColumns, type Gender, type GraveDetails, type GraveRecord, type NotionLink, type Person, type PhotoDetails, type PhotoRecord, type StoredPhoto, type UnionDetails, type UnionRecord } from '../../types/person';
 import { NotionClient, NotionError, type NotionPage, type NotionPropertyValue } from './notionClient';
 import { readPhotoColumns } from './notionPhotos';
 import { formatPartialDate, isUnknownDate, parsePartialDate, type DateQualifier } from '../dates';
 
 // Property names of the "Drzewo" workspace (a MyHeritage import): an "Osoby" database of people, a "Związki" database of couples and a "Groby" database of graves.
 // Ojciec/Matka are two-way relations mirrored by the two "Dzieci" properties, Osoby.Związki mirrors Związki.Partnerzy and Osoby.Grób mirrors
-// Groby.Pochowani, so only one side of each pair is ever written.
+// Groby.Pochowani and Osoby."Na zdjęciach" mirrors Zdjęcia.Osoby, so only one side of each pair is ever written.
 export const PEOPLE = {
   name: 'Imię i nazwisko',
   gender: 'Płeć',
@@ -16,7 +16,9 @@ export const PEOPLE = {
   deathPrecision: 'Data śmierci – dokładność',
   deathPlace: 'Miejsce śmierci',
   grave: 'Grób',
+  // The older per-person file column; photos added now go to the Zdjęcia database, which can show one photo on many people.
   photos: 'Zdjęcie',
+  photoPages: 'Na zdjęciach',
   notes: 'Notatki',
   father: 'Ojciec',
   mother: 'Matka',
@@ -48,18 +50,32 @@ export const GRAVES = {
   buried: 'Pochowani',
 } as const;
 
+// One page per photo: its file, who is on it and a caption. The title is not edited: it follows the caption or the people on the photo.
+// "Kto gdzie" holds one line per person: a mention of their Osoby page and where they are on the photo, so it reads naturally in Notion
+// and survives renames.
+export const PHOTOS = {
+  title: 'Nazwa',
+  caption: 'Opis',
+  file: 'Plik',
+  people: 'Osoby',
+  positions: 'Kto gdzie',
+} as const;
+
 // Bump when the import starts reading another column, so the next refresh reads every page again instead of only the edited ones.
-export const NOTION_FIELDS_VERSION = 7;
+export const NOTION_FIELDS_VERSION = 8;
 
 export const PHOTO_PROPERTIES = [PEOPLE.photos] as const;
 export const GRAVE_PHOTO_PROPERTIES = [GRAVES.photos] as const;
+export const SHARED_PHOTO_PROPERTIES = [PHOTOS.file] as const;
 
-// The page and photo columns behind a photo owner: a person, or a grave (whose ids never clash with person ids).
+// The page and photo columns behind a photo owner: a person, a grave or a Zdjęcia page (their ids never clash).
 export function photoOwnerPage(link: NotionLink, ownerId: string): { pageId: string; properties: readonly string[] } | undefined {
   const personPage = link.pageIds[ownerId];
   if (personPage) return { pageId: personPage, properties: PHOTO_PROPERTIES };
   const gravePage = link.graves?.[ownerId]?.pageId;
-  return gravePage ? { pageId: gravePage, properties: GRAVE_PHOTO_PROPERTIES } : undefined;
+  if (gravePage) return { pageId: gravePage, properties: GRAVE_PHOTO_PROPERTIES };
+  const photoPage = link.photoPages?.[ownerId]?.pageId;
+  return photoPage ? { pageId: photoPage, properties: SHARED_PHOTO_PROPERTIES } : undefined;
 }
 
 const PEOPLE_DATABASE_NAME = 'Osoby';
@@ -115,6 +131,7 @@ interface Databases {
   dataSourceId: string;
   unionsDataSourceId: string;
   gravesDataSourceId?: string;
+  photosDataSourceId?: string;
   title: string;
   dateColumns: DateColumns;
 }
@@ -141,7 +158,8 @@ async function locateDatabases(client: NotionClient, id: string): Promise<Databa
   const unionsDataSourceId = schema[PEOPLE.unions]?.relation?.data_source_id;
   if (!unionsDataSourceId) throw new Error(`„${PEOPLE.unions}” w bazie Osoby musi być relacją do bazy Związki.`);
   const gravesDataSourceId = schema[PEOPLE.grave]?.relation?.data_source_id;
-  return { databaseId, dataSourceId: database.dataSourceId, unionsDataSourceId, ...(gravesDataSourceId ? { gravesDataSourceId } : {}), title: database.title, dateColumns: dateColumnsOf(schema) };
+  const photosDataSourceId = schema[PEOPLE.photoPages]?.relation?.data_source_id;
+  return { databaseId, dataSourceId: database.dataSourceId, unionsDataSourceId, ...(gravesDataSourceId ? { gravesDataSourceId } : {}), ...(photosDataSourceId ? { photosDataSourceId } : {}), title: database.title, dateColumns: dateColumnsOf(schema) };
 }
 
 // The ID property (e.g. "K-I500099") becomes the person id when present and unique, so the stored JSON stays readable and matches MyHeritage; otherwise the Notion page id is used.
@@ -160,10 +178,11 @@ export async function importNotionDatabase(token: string, inputId: string, onPro
   onProgress?.('Wczytywanie związków…');
   const unionPages = await client.queryAllPages(databases.unionsDataSourceId, (loaded) => onProgress?.(`Wczytano związków: ${loaded}…`));
   const gravePages = databases.gravesDataSourceId ? await client.queryAllPages(databases.gravesDataSourceId, (loaded) => onProgress?.(`Wczytano grobów: ${loaded}…`)) : [];
+  const photoPages = databases.photosDataSourceId ? await client.queryAllPages(databases.photosDataSourceId, (loaded) => onProgress?.(`Wczytano zdjęć: ${loaded}…`)) : [];
 
   const idByPage = personIds(peoplePages);
   const toIds = (pageIds: string[]) => [...new Set(pageIds.map((id) => idByPage.get(id)).filter((id): id is string => Boolean(id)))];
-  const link: Omit<NotionLink, 'baseline'> = { ...databases, pageIds: {}, externalIds: {}, unions: {}, graves: {}, syncedAt: new Date().toISOString(), fieldsVersion: NOTION_FIELDS_VERSION, photos: {} };
+  const link: Omit<NotionLink, 'baseline'> = { ...databases, pageIds: {}, externalIds: {}, unions: {}, graves: {}, photoPages: {}, syncedAt: new Date().toISOString(), fieldsVersion: NOTION_FIELDS_VERSION, photos: {} };
   for (const page of gravePages) {
     link.graves![page.id] = graveRecord(page);
     const photos = readPhotoColumns(page, GRAVE_PHOTO_PROPERTIES);
@@ -177,6 +196,11 @@ export async function importNotionDatabase(token: string, inputId: string, onPro
     if (externalId) link.externalIds[personId] = externalId;
     const photos = readPhotoColumns(page, PHOTO_PROPERTIES);
     if (Object.keys(photos).length) link.photos![personId] = photos;
+  }
+  for (const page of photoPages) {
+    link.photoPages![page.id] = await photoRecord(client, page, toIds);
+    const files = readPhotoColumns(page, SHARED_PHOTO_PROPERTIES);
+    if (Object.keys(files).length) link.photos![page.id] = files;
   }
 
   const unionCounts = await addUnions(client, unionPages, toIds, link.unions);
@@ -195,6 +219,31 @@ type ToGraveId = (pageId: string | undefined) => string | undefined;
 function graveRecord(page: NotionPage): GraveRecord {
   const p = page.properties;
   return { pageId: page.id, name: text(p[GRAVES.title]), cemetery: text(p[GRAVES.cemetery]), info: text(p[GRAVES.info]) };
+}
+
+type RichTextItem = { type: string; plain_text: string; mention?: { type: string; page?: { id: string } } };
+
+// Text before the first mention, or after a line break with no mention following, belongs to nobody and is ignored.
+function readPositions(value: NotionPropertyValue | undefined, toIds: ToPersonIds): Record<string, string> {
+  const items = value?.type === 'rich_text' ? (value as unknown as { rich_text: RichTextItem[] }).rich_text : [];
+  const positions: Record<string, string> = {};
+  let personId: string | undefined;
+  let buffer = '';
+  const flush = () => { const position = buffer.replace(/^\s*[–—:-]\s*/, '').trim(); if (personId && position) positions[personId] = position; personId = undefined; buffer = ''; };
+  for (const item of items) {
+    if (item.type === 'mention' && item.mention?.type === 'page' && item.mention.page) { flush(); personId = toIds([item.mention.page.id])[0]; continue; }
+    const [line, ...rest] = item.plain_text.split('\n');
+    buffer += line;
+    if (rest.length) flush();
+  }
+  flush();
+  return positions;
+}
+
+async function photoRecord(client: NotionClient, page: NotionPage, toIds: ToPersonIds): Promise<PhotoRecord> {
+  const people = toIds(await relationIds(client, page, PHOTOS.people));
+  const positions = Object.fromEntries(Object.entries(readPositions(page.properties[PHOTOS.positions], toIds)).filter(([id]) => people.includes(id)));
+  return { pageId: page.id, caption: text(page.properties[PHOTOS.caption]), people, ...(Object.keys(positions).length ? { positions } : {}) };
 }
 
 async function personRecord(client: NotionClient, page: NotionPage, personId: string, toIds: ToPersonIds, toGraveId: ToGraveId): Promise<FamilyRecord> {
@@ -260,6 +309,8 @@ export interface NotionRefresh extends NotionImport {
   removedUnionKeys: string[];
   changedGraveIds: string[];
   removedGraveIds: string[];
+  changedPhotoIds: string[];
+  removedPhotoIds: string[];
   changedPhotos: number;
 }
 
@@ -271,11 +322,12 @@ export async function refreshNotionDatabase(token: string, link: NotionLink, onP
   // Groby can be added, or shared with the integration, after the tree was imported; it then needs the full read that finds it.
   const schema = await client.retrieveDataSourceSchema(link.dataSourceId);
   const gravesAppeared = !link.gravesDataSourceId && Boolean(schema[PEOPLE.grave]?.relation?.data_source_id);
+  const photosAppeared = !link.photosDataSourceId && Boolean(schema[PEOPLE.photoPages]?.relation?.data_source_id);
   // Dates moved from text to date columns (or back) since the last sync: every page reads differently now.
   const datesMoved = dateColumnsOf(schema) !== (link.dateColumns ?? 'text');
-  if (link.fieldsVersion !== NOTION_FIELDS_VERSION || gravesAppeared || datesMoved) {
+  if (link.fieldsVersion !== NOTION_FIELDS_VERSION || gravesAppeared || photosAppeared || datesMoved) {
     const full = await importNotionDatabase(token, link.databaseId, onProgress);
-    return { ...full, changedPersonIds: full.records.map((record) => record.id), removedPersonIds: [], changedUnionKeys: Object.keys(full.link.unions), removedUnionKeys: [], changedGraveIds: Object.keys(full.link.graves ?? {}), removedGraveIds: [], changedPhotos: 0 };
+    return { ...full, changedPersonIds: full.records.map((record) => record.id), removedPersonIds: [], changedUnionKeys: Object.keys(full.link.unions), removedUnionKeys: [], changedGraveIds: Object.keys(full.link.graves ?? {}), removedGraveIds: [], changedPhotoIds: Object.keys(full.link.photoPages ?? {}), removedPhotoIds: [], changedPhotos: 0 };
   }
   const startedAt = new Date().toISOString();
   const editedSince = { timestamp: 'last_edited_time', last_edited_time: { on_or_after: new Date(Date.parse(link.syncedAt) - EDIT_TIME_MARGIN_MS).toISOString() } };
@@ -286,6 +338,8 @@ export async function refreshNotionDatabase(token: string, link: NotionLink, onP
   const liveUnionPages = new Set([...(await client.queryAllPages(link.unionsDataSourceId, undefined, { onlyProperties: ['title'] })).map((p) => p.id), ...changedUnionPages.map((p) => p.id)]);
   const changedGravePages = link.gravesDataSourceId ? await client.queryAllPages(link.gravesDataSourceId, undefined, { filter: editedSince }) : [];
   const liveGravePages = new Set(link.gravesDataSourceId ? [...(await client.queryAllPages(link.gravesDataSourceId, undefined, { onlyProperties: ['title'] })).map((p) => p.id), ...changedGravePages.map((p) => p.id)] : []);
+  const changedPhotoPages = link.photosDataSourceId ? await client.queryAllPages(link.photosDataSourceId, undefined, { filter: editedSince }) : [];
+  const livePhotoPages = new Set(link.photosDataSourceId ? [...(await client.queryAllPages(link.photosDataSourceId, undefined, { onlyProperties: ['title'] })).map((p) => p.id), ...changedPhotoPages.map((p) => p.id)] : []);
 
   // Graves made in the app keep the id they were given; graves new to this device take their page id, as in a full import.
   const graves: Record<string, GraveRecord> = {};
@@ -329,13 +383,29 @@ export async function refreshNotionDatabase(token: string, link: NotionLink, onP
   }
   const toIds: ToPersonIds = (ids) => [...new Set(ids.map((id) => idByPage.get(id)).filter((id): id is string => Boolean(id)))];
 
-  const photos: Record<string, Record<string, StoredPhoto[]>> = Object.fromEntries(Object.entries(link.photos ?? {}).filter(([ownerId]) => !removedIds.has(ownerId) && !removedGraveIds.includes(ownerId)));
+  // Like graves, photos added in the app keep their id and photos new to this device take their page id.
+  const photoPages: Record<string, PhotoRecord> = {};
+  const removedPhotoIds: string[] = [];
+  const photoIdByPage = new Map<string, string>();
+  for (const [photoId, photo] of Object.entries(link.photoPages ?? {})) {
+    if (!livePhotoPages.has(photo.pageId)) { removedPhotoIds.push(photoId); continue; }
+    photoPages[photoId] = { ...photo, people: photo.people.filter((id) => !removedIds.has(id)) };
+    photoIdByPage.set(photo.pageId, photoId);
+  }
+  for (const page of changedPhotoPages) {
+    const photoId = photoIdByPage.get(page.id) ?? page.id;
+    photoIdByPage.set(page.id, photoId);
+    photoPages[photoId] = await photoRecord(client, page, toIds);
+  }
+
+  const photos: Record<string, Record<string, StoredPhoto[]>> = Object.fromEntries(Object.entries(link.photos ?? {}).filter(([ownerId]) => !removedIds.has(ownerId) && !removedGraveIds.includes(ownerId) && !removedPhotoIds.includes(ownerId)));
   let changedPhotos = 0;
   const notePhotos = (ownerId: string, pagePhotos: Record<string, StoredPhoto[]>) => {
     if (JSON.stringify(pagePhotos) !== JSON.stringify(photos[ownerId] ?? {})) changedPhotos++;
     if (Object.keys(pagePhotos).length) photos[ownerId] = pagePhotos; else delete photos[ownerId];
   };
   for (const page of changedGravePages) notePhotos(graveIdByPage.get(page.id)!, readPhotoColumns(page, GRAVE_PHOTO_PROPERTIES));
+  for (const page of changedPhotoPages) notePhotos(photoIdByPage.get(page.id)!, readPhotoColumns(page, SHARED_PHOTO_PROPERTIES));
   const changedRecords = new Map<string, FamilyRecord>();
   for (const page of changedPeoplePages) {
     const personId = idByPage.get(page.id)!;
@@ -343,6 +413,14 @@ export async function refreshNotionDatabase(token: string, link: NotionLink, onP
     const externalId = text(page.properties[PEOPLE.externalId]);
     if (externalId) externalIds[personId] = externalId; else delete externalIds[personId];
     notePhotos(personId, readPhotoColumns(page, PHOTO_PROPERTIES));
+    // Tagging someone from the Osoby side may leave the Zdjęcia page's last_edited_time as it was, so the person's own side of the relation decides.
+    if (link.photosDataSourceId) {
+      const onPhotos = new Set((await relationIds(client, page, PEOPLE.photoPages)).map((pageId) => photoIdByPage.get(pageId)));
+      for (const [photoId, photo] of Object.entries(photoPages)) {
+        const tagged = photo.people.includes(personId);
+        if (onPhotos.has(photoId) !== tagged) photoPages[photoId] = { ...photo, people: tagged ? photo.people.filter((id) => id !== personId) : [...photo.people, personId] };
+      }
+    }
   }
 
   const changedUnionPageIds = new Set(changedUnionPages.map((page) => page.id));
@@ -367,14 +445,17 @@ export async function refreshNotionDatabase(token: string, link: NotionLink, onP
   const baseline = new Map(link.baseline.map((person) => [person.id, person]));
   const changedPersonIds = [...changedRecords.values()].filter((record) => { const base = baseline.get(record.id); return !base || !sameRecord(record, base); }).map((record) => record.id);
   const changedUnionKeys = Object.keys(unions).filter((key) => !sameUnion(unions[key]!, link.unions[key]));
+  const changedPhotoIds = Object.keys(photoPages).filter((id) => !samePhoto(photoPages[id]!, link.photoPages?.[id]));
   return {
     records,
     warnings: unionWarnings(unionCounts),
-    link: { databaseId: link.databaseId, dataSourceId: link.dataSourceId, unionsDataSourceId: link.unionsDataSourceId, ...(link.gravesDataSourceId ? { gravesDataSourceId: link.gravesDataSourceId } : {}), title: link.title, pageIds, externalIds, unions, graves, syncedAt: startedAt, fieldsVersion: NOTION_FIELDS_VERSION, photos, dateColumns: link.dateColumns },
+    link: { databaseId: link.databaseId, dataSourceId: link.dataSourceId, unionsDataSourceId: link.unionsDataSourceId, ...(link.gravesDataSourceId ? { gravesDataSourceId: link.gravesDataSourceId } : {}), ...(link.photosDataSourceId ? { photosDataSourceId: link.photosDataSourceId } : {}), title: link.title, pageIds, externalIds, unions, graves, photoPages, syncedAt: startedAt, fieldsVersion: NOTION_FIELDS_VERSION, photos, dateColumns: link.dateColumns },
     changedPersonIds,
     changedUnionKeys,
     changedGraveIds,
     removedGraveIds,
+    changedPhotoIds,
+    removedPhotoIds,
     changedPhotos,
     removedPersonIds: [...removedIds],
     removedUnionKeys,
@@ -390,6 +471,15 @@ function sameRecord(record: FamilyRecord, base: Person): boolean {
 
 function sameGrave(a: GraveRecord, b: GraveRecord | undefined): boolean {
   return Boolean(b) && a.pageId === b!.pageId && a.name === b!.name && a.cemetery === b!.cemetery && a.info === b!.info;
+}
+
+export function samePositions(a: Record<string, string> | undefined, b: Record<string, string> | undefined): boolean {
+  const entries = Object.entries(a ?? {});
+  return entries.length === Object.keys(b ?? {}).length && entries.every(([id, position]) => b?.[id] === position);
+}
+
+function samePhoto(a: PhotoRecord, b: PhotoRecord | undefined): boolean {
+  return Boolean(b) && a.pageId === b!.pageId && (a.caption ?? '') === (b!.caption ?? '') && sameSet(a.people, b!.people) && samePositions(a.positions, b!.positions);
 }
 
 function sameUnion(a: UnionRecord, b: UnionRecord | undefined): boolean {
@@ -498,7 +588,19 @@ export function graveTitleProperty(title: string): Record<string, unknown> {
   return { [GRAVES.title]: { title: richText(title) } };
 }
 
-export function externalIdProperty(externalId: string): Record<string, unknown> {
+// people pairs each person's page id with where they are on the photo, in the order they were tagged.
+export function photoProperties(details: PhotoDetails, title: string, people: { pageId: string; position?: string }[]): Record<string, unknown> {
+  const placed = people.filter((person) => person.position);
+  return {
+    [PHOTOS.title]: { title: richText(title) },
+    [PHOTOS.caption]: { rich_text: richText(details.caption) },
+    [PHOTOS.people]: { relation: people.map(({ pageId }) => ({ id: pageId })) },
+    [PHOTOS.positions]: { rich_text: placed.flatMap(({ pageId, position }, i) => [{ type: 'mention', mention: { type: 'page', page: { id: pageId } } }, { type: 'text', text: { content: ` – ${position}${i < placed.length - 1 ? '\n' : ''}` } }]) },
+  };
+}
+
+export function externalIdProperty(
+externalId: string): Record<string, unknown> {
   return { [PEOPLE.externalId]: { rich_text: richText(externalId) } };
 }
 

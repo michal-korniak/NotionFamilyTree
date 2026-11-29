@@ -1,7 +1,7 @@
 import type { NotionLink } from '../../types/person';
 import { NotionClient } from './notionClient';
 import { thumbnailColumn } from './notionPhotos';
-import { DATE_PRECISION_OPTIONS, GRAVES, NOTION_FIELDS_VERSION, PEOPLE, UNIONS } from './notionMapping';
+import { DATE_PRECISION_OPTIONS, GRAVES, NOTION_FIELDS_VERSION, PEOPLE, PHOTOS, UNIONS } from './notionMapping';
 
 const richText = { rich_text: {} };
 const files = { files: {} };
@@ -18,13 +18,13 @@ async function renameMirror(client: NotionClient, dataSourceId: string, targetDa
   if (mirror.name !== name) await client.updateDataSource(dataSourceId, { [mirror.id]: { name } });
 }
 
-// Creates the Osoby, Związki and Groby databases on the given page, laid out like the imported "Drzewo" workspace, and returns a link to them
+// Creates the Osoby, Związki, Groby and Zdjęcia databases on the given page, laid out like the imported "Drzewo" workspace, and returns a link to them
 // that has nothing in it yet: the first save then sends the whole tree.
 export async function createNotionDatabases(token: string, parentPageId: string, onProgress?: (message: string) => void): Promise<NotionLink> {
   const client = new NotionClient(token);
   onProgress?.('Sprawdzanie strony…');
   const existing = await client.listChildDatabases(parentPageId);
-  const taken = existing.find((database) => ['Osoby', 'Związki', 'Groby'].includes(database.title.trim()));
+  const taken = existing.find((database) => ['Osoby', 'Związki', 'Groby', 'Zdjęcia'].includes(database.title.trim()));
   if (taken) throw new Error(`Na tej stronie jest już baza „${taken.title.trim()}”. Wybierz pustą stronę albo zaimportuj to drzewo z Notion.`);
 
   onProgress?.('Tworzenie bazy Osoby…');
@@ -41,8 +41,6 @@ export async function createNotionDatabases(token: string, parentPageId: string,
     [PEOPLE.deathPrecision]: precision,
     [PEOPLE.deathPlace]: richText,
     [PEOPLE.notes]: richText,
-    [PEOPLE.photos]: files,
-    [thumbnailColumn(PEOPLE.photos)]: files,
     [PEOPLE.externalId]: richText,
   });
   onProgress?.('Tworzenie relacji rodziców…');
@@ -74,5 +72,36 @@ export async function createNotionDatabases(token: string, parentPageId: string,
   });
   await renameMirror(client, people.dataSourceId, graves.dataSourceId, GRAVES.buried, PEOPLE.grave);
 
-  return { databaseId: people.databaseId, dataSourceId: people.dataSourceId, unionsDataSourceId: unions.dataSourceId, gravesDataSourceId: graves.dataSourceId, title: 'Osoby', pageIds: {}, externalIds: {}, unions: {}, graves: {}, photos: {}, baseline: [], syncedAt: new Date().toISOString(), fieldsVersion: NOTION_FIELDS_VERSION, dateColumns: 'date' };
+  onProgress?.('Tworzenie bazy Zdjęcia…');
+  const photos = await client.createDatabase(parentPageId, 'Zdjęcia', {
+    [PHOTOS.title]: { title: {} },
+    [PHOTOS.caption]: richText,
+    [PHOTOS.positions]: richText,
+    [PHOTOS.file]: files,
+    [thumbnailColumn(PHOTOS.file)]: files,
+    [PHOTOS.people]: twoWayRelation(people.dataSourceId),
+  });
+  await renameMirror(client, people.dataSourceId, photos.dataSourceId, PHOTOS.people, PEOPLE.photoPages);
+
+  return { databaseId: people.databaseId, dataSourceId: people.dataSourceId, unionsDataSourceId: unions.dataSourceId, gravesDataSourceId: graves.dataSourceId, photosDataSourceId: photos.dataSourceId, title: 'Osoby', pageIds: {}, externalIds: {}, unions: {}, graves: {}, photoPages: {}, photos: {}, baseline: [], syncedAt: new Date().toISOString(), fieldsVersion: NOTION_FIELDS_VERSION, dateColumns: 'date' };
+}
+
+// For a tree imported before the Zdjęcia database existed: adds it on the page that holds Osoby, related to Osoby through "Na zdjęciach".
+// Only the structure is created; photos already in the Osoby."Zdjęcie" column stay where they are.
+export async function createPhotosDatabase(token: string, link: NotionLink): Promise<string> {
+  const client = new NotionClient(token);
+  const parentPageId = await client.retrieveDatabaseParentPage(link.databaseId);
+  if (!parentPageId) throw new Error('Baza Osoby nie leży bezpośrednio na stronie, więc nie wiadomo, gdzie utworzyć bazę Zdjęcia.');
+  const existing = await client.listChildDatabases(parentPageId);
+  if (existing.some((database) => database.title.trim() === 'Zdjęcia')) throw new Error('Na tej stronie jest już baza „Zdjęcia”. Połącz ją z bazą Osoby relacją „Na zdjęciach” (druga strona: „Osoby”) i odśwież drzewo.');
+  const photos = await client.createDatabase(parentPageId, 'Zdjęcia', {
+    [PHOTOS.title]: { title: {} },
+    [PHOTOS.caption]: richText,
+    [PHOTOS.positions]: richText,
+    [PHOTOS.file]: files,
+    [thumbnailColumn(PHOTOS.file)]: files,
+    [PHOTOS.people]: twoWayRelation(link.dataSourceId),
+  });
+  await renameMirror(client, link.dataSourceId, photos.dataSourceId, PHOTOS.people, PEOPLE.photoPages);
+  return photos.dataSourceId;
 }

@@ -54,6 +54,7 @@ interface NotionDatabase {
   id: string;
   title: NotionRichText[];
   data_sources: { id: string; name: string }[];
+  parent?: { type: string; page_id?: string };
 }
 
 function friendlyMessage(status: number, code: string, message: string): string {
@@ -113,6 +114,11 @@ export class NotionClient {
     const dataSource = database.data_sources[0];
     if (!dataSource) throw new NotionError(400, 'no_data_source', 'Ta baza nie ma źródła danych.');
     return { title: database.title.map((t) => t.plain_text).join('') || 'Baza Notion', dataSourceId: dataSource.id };
+  }
+
+  async retrieveDatabaseParentPage(databaseId: string): Promise<string | undefined> {
+    const database = await this.request<NotionDatabase>('GET', `/databases/${databaseId}`);
+    return database.parent?.type === 'page_id' ? database.parent.page_id : undefined;
   }
 
   async retrieveDataSourceSchema(dataSourceId: string): Promise<Record<string, NotionPropertySchema>> {

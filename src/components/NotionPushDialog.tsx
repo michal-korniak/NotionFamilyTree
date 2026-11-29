@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, RotateCcw, X } from 'lucide-react';
-import type { GraveDetails, NotionLink, PeopleById, UnionDetails } from '../types/person';
+import type { GraveDetails, NotionLink, PeopleById, PhotoDetails, UnionDetails } from '../types/person';
 import { canRevert, conflictingChanges, diffNotion, photoChanges, pushToNotion, type NotionChange, type NotionEdits } from '../lib/notion/notionPush';
 import { refreshNotionDatabase, type NotionRefresh } from '../lib/notion/notionMapping';
 import type { PhotoOp } from '../lib/photoQueue';
@@ -13,6 +13,7 @@ interface NotionPushDialogProps {
   people: PeopleById;
   unions: Record<string, UnionDetails>;
   graves: Record<string, GraveDetails>;
+  photos: Record<string, PhotoDetails>;
   photoOps: PhotoOp[];
   onPhotosSaved: (opIds: string[]) => void;
   // Puts one change back to what Notion has, so it is not saved.
@@ -37,13 +38,16 @@ const kindLabel: Record<NotionChange['kind'], { label: string; className: string
   'grave-create': { label: 'Nowy grób', className: 'bg-stone-200 text-stone-700 dark:bg-stone-500/20 dark:text-stone-300' },
   'grave-update': { label: 'Grób', className: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300' },
   'grave-trash': { label: 'Usunięcie grobu', className: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300' },
+  'photo-create': { label: 'Nowe zdjęcie', className: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300' },
+  'photo-update': { label: 'Zdjęcie', className: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300' },
+  'photo-trash': { label: 'Zdjęcie do kosza', className: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300' },
   photos: { label: 'Zdjęcia', className: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300' },
 };
 
 type Phase = { kind: 'review' } | { kind: 'checking' } | { kind: 'pushing'; done: number; total: number } | { kind: 'done'; saved: number } | { kind: 'failed'; error: string };
 
-export function NotionPushDialog({ link, people, unions, graves, notionEdits, photoOps, onPhotosSaved, onRevert, onConflict, onPushed, onClose }: NotionPushDialogProps) {
-  const changes = useMemo(() => [...diffNotion(link, people, unions, graves), ...photoChanges(photoOps, people, graves)], [link, people, unions, graves, photoOps]);
+export function NotionPushDialog({ link, people, unions, graves, photos, notionEdits, photoOps, onPhotosSaved, onRevert, onConflict, onPushed, onClose }: NotionPushDialogProps) {
+  const changes = useMemo(() => [...diffNotion(link, people, unions, graves, photos), ...photoChanges(photoOps, people, graves, photos, link)], [link, people, unions, graves, photos, photoOps]);
   const clashing = useMemo(() => new Set(notionEdits ? conflictingChanges(changes, notionEdits) : []), [changes, notionEdits]);
   const [token, setToken] = useState(notionSettings.token);
   const [phase, setPhase] = useState<Phase>({ kind: 'review' });
@@ -70,7 +74,7 @@ export function NotionPushDialog({ link, people, unions, graves, notionEdits, ph
     const conflicts = conflictingChanges(changes, notion);
     if (conflicts.length) { onConflict(notion, conflicts); return; }
     setPhase({ kind: 'pushing', done: 0, total: 1 });
-    const result = await pushToNotion(token.trim(), link, people, unions, graves, photoOps, (done, total) => setPhase({ kind: 'pushing', done, total }), onPhotosSaved);
+    const result = await pushToNotion(token.trim(), link, people, unions, graves, photos, photoOps, (done, total) => setPhase({ kind: 'pushing', done, total }), onPhotosSaved);
     onPushed(result.link);
     setPhase(result.error ? { kind: 'failed', error: result.applied ? `${result.error} Część zmian zapisano przed błędem; ponowienie wyśle pozostałe.` : result.error } : { kind: 'done', saved });
   };

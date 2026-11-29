@@ -12,7 +12,7 @@ interface PhotoGalleryProps {
   addLabel?: string;
 }
 
-interface ShownPhoto {
+export interface ShownPhoto {
   id: string;
   name: string;
   // Set for a photo already in Notion; its image comes from the local cache.
@@ -24,7 +24,7 @@ interface ShownPhoto {
 }
 
 // The URL is created inside the effect that revokes it: created during render, a remount (React's StrictMode does one on purpose) would revoke it while the <img> still uses it.
-function useObjectUrl(blob: Blob | undefined): string | undefined {
+export function useObjectUrl(blob: Blob | undefined): string | undefined {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!blob) { setUrl(undefined); return; }
@@ -35,7 +35,7 @@ function useObjectUrl(blob: Blob | undefined): string | undefined {
   return url;
 }
 
-function PhotoTile({ photo, cached, failed, onOpen, onRemove }: { photo: ShownPhoto; cached: boolean; failed: boolean; onOpen: () => void; onRemove?: () => void }) {
+export function PhotoTile({ photo, cached, failed, onOpen, onRemove }: { photo: ShownPhoto; cached: boolean; failed: boolean; onOpen: () => void; onRemove?: () => void }) {
   const [blob, setBlob] = useState<Blob | undefined>(photo.blob);
   useEffect(() => {
     if (photo.blob || !photo.key || !cached) return;

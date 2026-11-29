@@ -33,6 +33,7 @@ import { CemeteriesDialog } from './components/CemeteriesDialog';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { changedForms } from './hooks/useOpenForm';
 import { fullPhotoUrl } from './lib/notion/notionPhotos';
+import { createPhotosDatabase } from './lib/notion/notionSetup';
 import { NotionClient } from './lib/notion/notionClient';
 import { toGedcom } from './lib/gedcom';
 import { unionKey, type Gender, type GraveDetails, type UnionDetails } from './types/person';
@@ -68,7 +69,7 @@ function useUndoShortcuts(undo: () => void, redo: () => void) {
 }
 
 function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
-  const { tree, warnings, dirty, canUndo, canRedo, commit, undo, redo, reset, dismissWarnings, setNotionLink, updateUnion, updateGrave } = controller;
+  const { tree, warnings, dirty, canUndo, canRedo, commit, undo, redo, reset, dismissWarnings, setNotionLink, updateUnion, updateGrave, updatePhoto } = controller;
   const { people } = tree;
   const { prefs: view, activeTab, setMe, activateTab, closeTab, closeTabs, openFamilyTab, navigateTo, openConnectionTab, changeDegree } = useViewPrefs();
   const meId = view.meId && people.has(view.meId) ? view.meId : null;
@@ -111,8 +112,19 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
     if (!token || !owner) throw new Error('Aby otworzyć zdjęcie, potrzebny jest token Notion.');
     return fullPhotoUrl(new NotionClient(token), owner.pageId, key, owner.properties);
   }, [tree.notion]);
-  const photosContext = useMemo(() => ({ queue: photos, cache: photoCacheState, listing: tree.notion?.photos ?? {}, openFull: openFullPhoto }), [photos, photoCacheState, tree.notion?.photos, openFullPhoto]);
-  const notionPending = useMemo(() => (tree.notion ? diffNotion(tree.notion, people, tree.unions, tree.graves).length + photoChanges(photos.ops, people, tree.graves).length : undefined), [tree.notion, people, tree.unions, tree.graves, photos.ops]);
+  const sharedPhotos = useMemo(() => (tree.notion?.photosDataSourceId ? { photos: tree.photos, update: updatePhoto } : undefined), [tree.notion?.photosDataSourceId, tree.photos, updatePhoto]);
+  const createSharedDatabase = useMemo(() => {
+    const link = tree.notion;
+    if (!link || link.photosDataSourceId) return undefined;
+    return async () => {
+      const token = notionSettings.token();
+      if (!token) throw new Error('Brak zapisanego tokenu Notion. Podaj go w oknie „Zapisz zmiany”.');
+      const photosDataSourceId = await createPhotosDatabase(token, link);
+      controller.updateNotionLink((current) => ({ ...current, photosDataSourceId, photoPages: {} }));
+    };
+  }, [tree.notion, controller]);
+  const photosContext = useMemo(() => ({ queue: photos, cache: photoCacheState, listing: tree.notion?.photos ?? {}, openFull: openFullPhoto, shared: sharedPhotos, createSharedDatabase }), [photos, photoCacheState, tree.notion?.photos, openFullPhoto, sharedPhotos, createSharedDatabase]);
+  const notionPending = useMemo(() => (tree.notion ? diffNotion(tree.notion, people, tree.unions, tree.graves, tree.photos).length + photoChanges(photos.ops, people, tree.graves, tree.photos, tree.notion).length : undefined), [tree.notion, people, tree.unions, tree.graves, tree.photos, photos.ops]);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshConfirmOpen, setRefreshConfirmOpen] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -120,7 +132,7 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
   // in place, keeping the open tab and person.
   const applyRefresh = useCallback((result: NotionRefresh, { warnings: extraWarnings = [], discardLocal = false }: { warnings?: string[]; discardLocal?: boolean } = {}): string | null => {
     if (!tree.notion) return null;
-    const changed = result.changedPersonIds.length || result.removedPersonIds.length || result.changedUnionKeys.length || result.removedUnionKeys.length || result.changedGraveIds.length || result.removedGraveIds.length || result.changedPhotos;
+    const changed = result.changedPersonIds.length || result.removedPersonIds.length || result.changedUnionKeys.length || result.removedUnionKeys.length || result.changedGraveIds.length || result.removedGraveIds.length || result.changedPhotoIds.length || result.removedPhotoIds.length || result.changedPhotos;
     if (!changed && !extraWarnings.length && !discardLocal) { controller.setNotionLink({ ...tree.notion, syncedAt: result.link.syncedAt }); return null; }
     setNotionEdits(null);
     return controller.loadImported(result.records, result.link.title, [...extraWarnings, ...result.warnings], result.link, true);
@@ -143,7 +155,7 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
   // What Notion changed since the last sync, as last seen by a background check made while there were unsaved changes; any overlap with
   // those changes marks the save button. Recomputed from the current changes, so undoing the clashing one clears the mark.
   const [notionEdits, setNotionEdits] = useState<NotionEdits | null>(null);
-  const notionConflicts = useMemo(() => (tree.notion && notionEdits ? [...new Set(conflictingChanges(diffNotion(tree.notion, people, tree.unions, tree.graves), notionEdits).map((change) => change.label))] : []), [tree.notion, notionEdits, people, tree.unions, tree.graves]);
+  const notionConflicts = useMemo(() => (tree.notion && notionEdits ? [...new Set(conflictingChanges(diffNotion(tree.notion, people, tree.unions, tree.graves, tree.photos), notionEdits).map((change) => change.label))] : []), [tree.notion, notionEdits, people, tree.unions, tree.graves, tree.photos]);
   const checkNotion = useCallback(async () => {
     const token = notionSettings.token();
     if (!tree.notion || !token) return;
@@ -254,11 +266,13 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
       void photos.drop(photos.ops.filter((op) => op.personId === personId && op.property === property).map((op) => op.id));
       return;
     }
-    const reverted = revertChange(change, tree.notion, people, tree.unions, tree.graves);
+    if (change.kind === 'photo-create') void photos.drop(photos.ops.filter((op) => op.personId === change.key).map((op) => op.id));
+    const reverted = revertChange(change, tree.notion, people, tree.unions, tree.graves, tree.photos);
     if (reverted.people !== people) commit(reverted.people);
     for (const [key, details] of Object.entries(reverted.unions)) if (details !== tree.unions[key]) updateUnion(key, details);
     for (const id of new Set([...Object.keys(reverted.graves), ...Object.keys(tree.graves)])) if (reverted.graves[id] !== tree.graves[id]) updateGrave(id, reverted.graves[id] ?? null);
-  }, [tree.notion, tree.unions, tree.graves, people, photos, commit, updateUnion, updateGrave]);
+    for (const id of new Set([...Object.keys(reverted.photos), ...Object.keys(tree.photos)])) if (reverted.photos[id] !== tree.photos[id]) updatePhoto(id, reverted.photos[id] ?? null);
+  }, [tree.notion, tree.unions, tree.graves, tree.photos, people, photos, commit, updateUnion, updateGrave, updatePhoto]);
 
   const reloadAfterConflict = useCallback((notion: NotionRefresh, conflicts: NotionChange[]) => {
     setNotionDialogOpen(false);
@@ -370,7 +384,7 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
         </ConfirmDialog>
       )}
       {notionExportOpen && <NotionExportDialog onCreated={(link) => { setNotionLink(link); setNotionExportOpen(false); openNotionDialog(); }} onClose={() => setNotionExportOpen(false)} />}
-      {notionDialogOpen && tree.notion && <NotionPushDialog link={tree.notion} people={people} unions={tree.unions} graves={tree.graves} notionEdits={notionEdits} photoOps={photos.ops} onPhotosSaved={(ids) => void photos.drop(ids)} onRevert={revertNotionChange} onConflict={reloadAfterConflict} onPushed={setNotionLink} onClose={() => setNotionDialogOpen(false)} />}
+      {notionDialogOpen && tree.notion && <NotionPushDialog link={tree.notion} people={people} unions={tree.unions} graves={tree.graves} photos={tree.photos} notionEdits={notionEdits} photoOps={photos.ops} onPhotosSaved={(ids) => void photos.drop(ids)} onRevert={revertNotionChange} onConflict={reloadAfterConflict} onPushed={setNotionLink} onClose={() => setNotionDialogOpen(false)} />}
     </div>
     </PhotosContext.Provider>
   );

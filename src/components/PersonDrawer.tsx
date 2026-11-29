@@ -14,6 +14,7 @@ import { countOf } from '../lib/plural';
 import { GRAVES, PEOPLE } from '../lib/notion/notionMapping';
 import { buriedIn } from '../lib/graves';
 import { PhotoGallery } from './PhotoGallery';
+import { EnableSharedPhotos, SharedPhotoGallery } from './SharedPhotoGallery';
 import { LinkedText } from './LinkedText';
 import { usePhotosContext } from '../hooks/usePhotoQueue';
 
@@ -88,7 +89,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function PersonDetailsView({ person, people, graves, relationToMe, actions, onSelect }: { person: Person; people: PeopleById; graves: Record<string, GraveDetails>; relationToMe?: string; actions?: ReactNode; onSelect: (id: string) => void }) {
-  const { listing, queue } = usePhotosContext();
+  const { listing, queue, shared, createSharedDatabase } = usePhotosContext();
   const hasPhotos = (ownerId: string, property: string) => Boolean(listing[ownerId]?.[property]?.length) || queue.ops.some((op) => op.kind === 'add' && op.personId === ownerId && op.property === property);
   const grave = person.graveId ? graves[person.graveId] : undefined;
   const buriedWith = person.graveId ? buriedIn(people, person.graveId).filter((other) => other.id !== person.id) : [];
@@ -119,7 +120,9 @@ function PersonDetailsView({ person, people, graves, relationToMe, actions, onSe
         </div>
       )}
 
-      {hasPhotos(person.id, PEOPLE.photos) && <Section title="Zdjęcia"><PhotoGallery personId={person.id} property={PEOPLE.photos} /></Section>}
+      {shared && <Section title="Zdjęcia"><SharedPhotoGallery personId={person.id} people={people} onSelectPerson={onSelect} /></Section>}
+      {createSharedDatabase && <Section title="Wspólne zdjęcia"><EnableSharedPhotos create={createSharedDatabase} /></Section>}
+      {hasPhotos(person.id, PEOPLE.photos) && <Section title={shared ? 'Zdjęcia (stara kolumna)' : 'Zdjęcia'}><PhotoGallery personId={person.id} property={PEOPLE.photos} /></Section>}
 
       {grave && person.graveId && (
         <Section title="Pochówek">

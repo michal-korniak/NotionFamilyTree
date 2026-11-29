@@ -46,6 +46,18 @@ export interface GraveRecord extends GraveDetails {
   pageId: string;
 }
 
+// What the app lets you edit about a photo in the Zdjęcia database; mirrors its columns Opis, Osoby and "Kto gdzie". One photo can show many people.
+export interface PhotoDetails {
+  caption?: string;
+  people: string[];
+  // Where each person is on the photo ("drugi rząd, trzeci od lewej"), keyed by person id.
+  positions?: Record<string, string>;
+}
+
+export interface PhotoRecord extends PhotoDetails {
+  pageId: string;
+}
+
 export type DateColumns = 'text' | 'date';
 
 export interface NotionLink {
@@ -61,13 +73,17 @@ export interface NotionLink {
   gravesDataSourceId?: string;
   // Keyed by grave id: the page id for graves read from Notion, an app-made id for graves created here.
   graves?: Record<string, GraveRecord>;
+  // The Zdjęcia database, found through the Osoby."Na zdjęciach" relation; absent while Osoby has no such column.
+  photosDataSourceId?: string;
+  // Keyed by photo id: the page id for photos read from Notion, an app-made id for photos added here.
+  photoPages?: Record<string, PhotoRecord>;
   baseline: Person[];
   syncedAt: string;
   // Which Notion columns the baseline was read with; a refresh reads everything again when it is older than NOTION_FIELDS_VERSION.
   fieldsVersion?: number;
   // How Osoby and Związki keep dates: plain text (older databases, and undefined) or a Notion date with a "– dokładność" select beside it.
   dateColumns?: DateColumns;
-  // What Notion has in each person's or grave's photo columns, keyed by person or grave id and then column name; the images themselves are cached in IndexedDB.
+  // What Notion has in the file columns of each person, grave or Zdjęcia page, keyed by its id and then column name; the images themselves are cached in IndexedDB.
   photos?: Record<string, Record<string, StoredPhoto[]>>;
 }
 
@@ -92,6 +108,8 @@ export interface FamilyTree {
   unions: Record<string, UnionDetails>;
   // Current grave details keyed by grave id; for a Notion tree, link.graves holds what Notion last had.
   graves: Record<string, GraveDetails>;
+  // Current details of the photos in Zdjęcia keyed by photo id; for a Notion tree, link.photoPages holds what Notion last had.
+  photos: Record<string, PhotoDetails>;
 }
 
 export interface TreeStats {
