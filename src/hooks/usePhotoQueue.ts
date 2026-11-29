@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { compressImage, makeThumbnail } from '../lib/notion/notionPhotos';
 import { newPhotoOpId, photoFileKey, photoQueue, type PhotoOp } from '../lib/photoQueue';
-import type { StoredPhoto } from '../types/person';
+import type { PhotoDetails, StoredPhoto } from '../types/person';
 import type { PhotoCacheState } from './usePhotoCache';
 
 export function usePhotoQueue() {
@@ -55,6 +55,10 @@ export interface PhotosContextValue {
   listing: Record<string, Record<string, StoredPhoto[]>>;
   // The full photo is not kept locally; this asks Notion for a link to it.
   openFull: (personId: string, key: string) => Promise<string>;
+  // Present when the tree keeps photos in the Zdjęcia database, where one photo can show many people.
+  shared?: { photos: Record<string, PhotoDetails>; update: (id: string, details: PhotoDetails | null) => void };
+  // Present for a Notion tree without the Zdjęcia database: creates it.
+  createSharedDatabase?: () => Promise<void>;
 }
 
 export const PhotosContext = createContext<PhotosContextValue | null>(null);

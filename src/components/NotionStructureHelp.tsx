@@ -1,4 +1,4 @@
-import { GRAVES, PEOPLE, UNIONS } from '../lib/notion/notionMapping';
+import { GRAVES, PEOPLE, PHOTOS, UNIONS } from '../lib/notion/notionMapping';
 import { thumbnailColumn } from '../lib/notion/notionPhotos';
 
 type Column = [name: string, type: string, note?: string];
@@ -15,8 +15,9 @@ const peopleColumns: Column[] = [
   [PEOPLE.deathDate, 'Data', 'albo Tekst w starszych bazach'],
   [PEOPLE.deathPrecision, 'Wybór', 'dokładność daty; Unknown: zmarł, data nieznana'],
   [PEOPLE.deathPlace, 'Tekst'],
-  [PEOPLE.photos, 'Pliki i multimedia', 'zdjęcia osoby'],
-  [thumbnailColumn(PEOPLE.photos), 'Pliki i multimedia', 'miniatury zdjęć, dodawane przez aplikację'],
+  [PEOPLE.photoPages, 'Relacja z bazą Zdjęcia', `opcjonalna; druga strona relacji „${PHOTOS.people}”`],
+  [PEOPLE.photos, 'Pliki i multimedia', 'starsza kolumna zdjęć osoby, tylko do odczytu, gdy jest baza Zdjęcia'],
+  [thumbnailColumn(PEOPLE.photos), 'Pliki i multimedia', 'miniatury zdjęć ze starszej kolumny'],
   [PEOPLE.grave, 'Relacja z bazą Groby', `opcjonalna; druga strona relacji „${GRAVES.buried}”`],
   [PEOPLE.notes, 'Tekst'],
   [PEOPLE.father, 'Relacja z bazą Osoby', 'kolumna wymagana; relacja dwustronna'],
@@ -45,6 +46,15 @@ const graveColumns: Column[] = [
   [GRAVES.photos, 'Pliki i multimedia', 'zdjęcia nagrobka'],
   [thumbnailColumn(GRAVES.photos), 'Pliki i multimedia', 'miniatury, dodawane przez aplikację'],
   [GRAVES.buried, 'Relacja z bazą Osoby', 'osoby pochowane w tym grobie'],
+];
+
+const photoColumns: Column[] = [
+  [PHOTOS.title, 'Tytuł', 'nadawany przez aplikację: opis albo osoby na zdjęciu'],
+  [PHOTOS.caption, 'Tekst'],
+  [PHOTOS.positions, 'Tekst', 'linia na osobę: @wzmianka osoby – gdzie stoi, np. drugi rząd od lewej'],
+  [PHOTOS.file, 'Pliki i multimedia', 'jedno zdjęcie'],
+  [thumbnailColumn(PHOTOS.file), 'Pliki i multimedia', 'miniatura, dodawana przez aplikację'],
+  [PHOTOS.people, 'Relacja z bazą Osoby', 'wszyscy, którzy są na zdjęciu'],
 ];
 
 function ColumnTable({ title, columns }: { title: string; columns: Column[] }) {
@@ -78,10 +88,12 @@ export function NotionStructureHelp() {
     <details className="mt-2 text-xs text-zinc-500">
       <summary className="cursor-pointer select-none hover:text-zinc-700 dark:hover:text-zinc-300">Jak powinna wyglądać struktura danych w Notion?</summary>
       <div className="mt-2 space-y-3 leading-relaxed">
-        <p>Potrzebna jest strona <span className="font-medium text-zinc-700 dark:text-zinc-300">Drzewo</span> z bazami danych <span className="font-medium text-zinc-700 dark:text-zinc-300">Osoby</span> i <span className="font-medium text-zinc-700 dark:text-zinc-300">Związki</span> (oraz opcjonalnie <span className="font-medium text-zinc-700 dark:text-zinc-300">Groby</span>). Nazwy kolumn muszą być identyczne jak poniżej, łącznie z polskimi znakami. Daty zapisuje się jako zwykły tekst, np. „12 maja 1950” lub „1950”.</p>
+        <p>Potrzebna jest strona <span className="font-medium text-zinc-700 dark:text-zinc-300">Drzewo</span> z bazami danych <span className="font-medium text-zinc-700 dark:text-zinc-300">Osoby</span> i <span className="font-medium text-zinc-700 dark:text-zinc-300">Związki</span> (oraz opcjonalnie <span className="font-medium text-zinc-700 dark:text-zinc-300">Groby</span> i <span className="font-medium text-zinc-700 dark:text-zinc-300">Zdjęcia</span>). Nazwy kolumn muszą być identyczne jak poniżej, łącznie z polskimi znakami. Daty zapisuje się jako zwykły tekst, np. „12 maja 1950” lub „1950”.</p>
         <ColumnTable title="Osoby" columns={peopleColumns} />
         <ColumnTable title="Związki" columns={unionColumns} />
         <ColumnTable title="Groby" columns={graveColumns} />
+        <ColumnTable title="Zdjęcia" columns={photoColumns} />
+
       </div>
     </details>
   );
