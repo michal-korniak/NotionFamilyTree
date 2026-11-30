@@ -122,7 +122,7 @@ function SharedPhotoViewer(
   return (
     <PhotoViewer name={name} load={load} onClose={picking ? () => setPicking(false) : onClose} {...(picking ? {} : navigation)}>
       <div className="space-y-2 rounded-lg bg-zinc-900/90 p-3 text-zinc-100">
-        <input value={caption} onChange={(e) => setCaption(e.target.value)} onBlur={saveCaption} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} placeholder="Opis zdjęcia, np. ślub, Kraków 1958" aria-label="Opis zdjęcia" className="h-8 w-full rounded-md border border-zinc-700 bg-transparent px-2 text-sm outline-none placeholder:text-zinc-500 focus:border-zinc-500" />
+        <textarea value={caption} onChange={(e) => setCaption(e.target.value)} onBlur={saveCaption} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } }} rows={3} placeholder="Opis zdjęcia, np. ślub, Kraków 1958" aria-label="Opis zdjęcia" className="max-h-40 min-h-[4.5rem] w-full resize-y rounded-md border border-zinc-700 bg-transparent px-2 py-1.5 text-sm leading-snug outline-none [field-sizing:content] placeholder:text-zinc-500 focus:border-zinc-500" />
         <div className="text-[11px] tracking-wider text-zinc-400 uppercase">Na zdjęciu</div>
         <ul className="max-h-48 space-y-1 overflow-y-auto">
           {onPhoto.map((id) => (
