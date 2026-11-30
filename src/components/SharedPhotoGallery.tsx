@@ -34,7 +34,10 @@ export function SharedPhotoGallery({ personId, people, onSelectPerson }: SharedP
     return stored ? { id, key: stored.key, name: stored.name } : { id, name: 'Zdjęcie' };
   }), [photos, personId, queue.ops, listing]);
 
-  const viewing = shown.find((photo) => photo.id === viewingId);
+  const viewingIndex = shown.findIndex((photo) => photo.id === viewingId);
+  const viewing = shown[viewingIndex];
+  const step = (by: number) => setViewingId(shown[(viewingIndex + by + shown.length) % shown.length]!.id);
+  const navigation = shown.length > 1 ? { counter: `${viewingIndex + 1} / ${shown.length}`, onPrevious: () => step(-1), onNext: () => step(1) } : {};
   const loadViewing = useMemo(() => {
     if (!viewing) return null;
     if (viewing.full) { const full = viewing.full; return () => Promise.resolve(URL.createObjectURL(full)); }
@@ -84,7 +87,7 @@ export function SharedPhotoGallery({ personId, people, onSelectPerson }: SharedP
       <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void add(file); }} />
       {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
       {queue.error && <p className="text-xs text-red-600 dark:text-red-400">{queue.error}</p>}
-      {viewing && loadViewing && <SharedPhotoViewer key={viewing.id} photoId={viewing.id} name={viewing.name} load={loadViewing} people={people} onSelectPerson={(id) => { setViewingId(null); onSelectPerson(id); }} onClose={() => setViewingId(null)} />}
+      {viewing && loadViewing && <SharedPhotoViewer key={viewing.id} photoId={viewing.id} name={viewing.name} load={loadViewing} navigation={navigation} people={people} onSelectPerson={(id) => { setViewingId(null); onSelectPerson(id); }} onClose={() => setViewingId(null)} />}
       {removingId && (
         <ConfirmDialog title={removingOthers.length ? 'Usunąć tę osobę ze zdjęcia?' : 'Usunąć zdjęcie?'} confirmLabel="Usuń" danger onConfirm={() => { removeFromPerson(removingId); setRemovingId(null); }} onCancel={() => setRemovingId(null)}>
           {removingOthers.length ? `Zdjęcie zostanie u: ${removingOthers.map((id) => displayName(people.get(id)!)).join(', ')}.` : 'Nikogo więcej na nim nie oznaczono, więc zdjęcie zniknie z Notion po użyciu „Zapisz zmiany”.'}
@@ -101,7 +104,7 @@ function PositionInput({ value, label, onSave }: { value: string; label: string;
 }
 
 function SharedPhotoViewer(
-{ photoId, name, load, people, onSelectPerson, onClose }: { photoId: string; name: string; load: () => Promise<string>; people: PeopleById; onSelectPerson: (id: string) => void; onClose: () => void }) {
+{ photoId, name, load, navigation, people, onSelectPerson, onClose }: { photoId: string; name: string; load: () => Promise<string>; navigation: { counter?: string; onPrevious?: () => void; onNext?: () => void }; people: PeopleById; onSelectPerson: (id: string) => void; onClose: () => void }) {
   const { shared } = usePhotosContext();
   const photo = shared?.photos[photoId];
   const [caption, setCaption] = useState(photo?.caption ?? '');
@@ -117,7 +120,7 @@ function SharedPhotoViewer(
   };
 
   return (
-    <PhotoViewer name={name} load={load} onClose={picking ? () => setPicking(false) : onClose}>
+    <PhotoViewer name={name} load={load} onClose={picking ? () => setPicking(false) : onClose} {...(picking ? {} : navigation)}>
       <div className="space-y-2 rounded-lg bg-zinc-900/90 p-3 text-zinc-100">
         <input value={caption} onChange={(e) => setCaption(e.target.value)} onBlur={saveCaption} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} placeholder="Opis zdjęcia, np. ślub, Kraków 1958" aria-label="Opis zdjęcia" className="h-8 w-full rounded-md border border-zinc-700 bg-transparent px-2 text-sm outline-none placeholder:text-zinc-500 focus:border-zinc-500" />
         <div className="text-[11px] tracking-wider text-zinc-400 uppercase">Na zdjęciu</div>

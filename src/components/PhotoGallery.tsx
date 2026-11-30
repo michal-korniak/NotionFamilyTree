@@ -79,6 +79,10 @@ export function PhotoGallery({ personId, property, addLabel }: PhotoGalleryProps
     return [...stored, ...pending];
   }, [ops, listing, personId, property]);
 
+  const viewingIndex = viewing ? shown.findIndex((photo) => photo.id === viewing.id) : -1;
+  const step = (by: number) => setViewing(shown[(viewingIndex + by + shown.length) % shown.length]!);
+  const navigation = viewingIndex >= 0 && shown.length > 1 ? { counter: `${viewingIndex + 1} / ${shown.length}`, onPrevious: () => step(-1), onNext: () => step(1) } : {};
+
   const add = async (file: File) => {
     setAdding(true);
     setError(null);
@@ -99,7 +103,7 @@ export function PhotoGallery({ personId, property, addLabel }: PhotoGalleryProps
       <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void add(file); }} />
       {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
       {queue.error && <p className="text-xs text-red-600 dark:text-red-400">{queue.error}</p>}
-      {viewing && loadViewing && <PhotoViewer name={viewing.name} load={loadViewing} onClose={() => setViewing(null)} />}
+      {viewing && loadViewing && <PhotoViewer name={viewing.name} load={loadViewing} onClose={() => setViewing(null)} {...navigation} />}
       {removing && (
         <ConfirmDialog title="Usunąć zdjęcie?" confirmLabel="Usuń" danger onConfirm={() => { const photo = removing; setRemoving(null); void queue.remove(personId, property, { pendingId: photo.pendingId, url: photo.key ?? '', name: photo.name }); }} onCancel={() => setRemoving(null)}>
           {removing.pendingId ? null : 'Zdjęcie zniknie z Notion po użyciu „Zapisz zmiany”.'}
