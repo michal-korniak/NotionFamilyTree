@@ -18,8 +18,21 @@ interface PhotoViewerProps {
 const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
 const arrowButton = 'absolute top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white hover:bg-white/25';
 const topButton = 'grid size-9 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-40';
+const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 8;
-const UNZOOMED = { scale: 1, x: 0, y: 0 };
+
+type Point = { x: number; y: number };
+// x/y offset the photo from the stage centre, where it sits at 100%.
+type View = Point & { scale: number };
+const UNZOOMED: View = { scale: 1, x: 0, y: 0 };
+
+// Scales start so that the photo point that was at `from` lands at `to`, both relative to the stage centre. At 100% or less the photo just stays centred.
+function zoomedView(start: View, from: Point, to: Point, scale: number): View {
+  const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, scale));
+  if (clamped <= 1) return { scale: clamped, x: 0, y: 0 };
+  const ratio = clamped / start.scale;
+  return { scale: clamped, x: to.x - (from.x - start.x) * ratio, y: to.y - (from.y - start.y) * ratio };
+}
 
 // The Notion file link is cross-origin, where browsers ignore <a download>, so the photo is fetched and saved from a local blob URL instead.
 async function downloadPhoto(url: string, name: string) {
@@ -47,23 +60,20 @@ export function PhotoViewer({ name, load, onClose, children, counter, onPrevious
   }, [load]);
 
   const stageRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<{ pointerX: number; pointerY: number; x: number; y: number } | null>(null);
   const [view, setView] = useState(UNZOOMED);
-  useEffect(() => setView(UNZOOMED), [url]);
+  const viewRef = useRef(UNZOOMED);
+  const applyView = useCallback((next: View) => { viewRef.current = next; setView(next); }, []);
+  useEffect(() => applyView(UNZOOMED), [url, applyView]);
 
-  // Zooms around the given screen point, so the spot under the cursor stays under it; x/y are offsets from the stage centre, where the unzoomed photo sits.
-  const zoomAt = useCallback((clientX: number, clientY: number, factor: number) => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const pointX = clientX - rect.left - rect.width / 2;
-    const pointY = clientY - rect.top - rect.height / 2;
-    setView((current) => {
-      const scale = Math.min(MAX_ZOOM, Math.max(1, current.scale * factor));
-      if (scale === 1) return UNZOOMED;
-      const ratio = scale / current.scale;
-      return { scale, x: pointX - (pointX - current.x) * ratio, y: pointY - (pointY - current.y) * ratio };
-    });
+  const toStage = useCallback((clientX: number, clientY: number): Point => {
+    const rect = stageRef.current!.getBoundingClientRect();
+    return { x: clientX - rect.left - rect.width / 2, y: clientY - rect.top - rect.height / 2 };
   }, []);
+
+  const toggleZoom = (clientX: number, clientY: number) => {
+    const point = toStage(clientX, clientY);
+    applyView(viewRef.current.scale === 1 ? zoomedView(UNZOOMED, point, point, 2.5) : UNZOOMED);
+  };
 
   // A native listener: React's onWheel is passive, so it could not stop the page behind from scrolling.
   useEffect(() => {
@@ -72,22 +82,56 @@ export function PhotoViewer({ name, load, onClose, children, counter, onPrevious
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 40 : event.deltaY;
-      zoomAt(event.clientX, event.clientY, Math.exp(-delta * 0.002));
+      const point = toStage(event.clientX, event.clientY);
+      applyView(zoomedView(viewRef.current, point, point, viewRef.current.scale * Math.exp(-delta * 0.002)));
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);
-  }, [url, zoomAt]);
+  }, [url, toStage, applyView]);
 
-  const startDrag = (event: React.PointerEvent<HTMLImageElement>) => {
-    if (view.scale === 1) return;
+  // One pointer pans a zoomed photo, two pinch; the gesture restarts from the current view whenever a finger is added or lifted.
+  const gesture = useRef({ pointers: new Map<number, Point>(), start: UNZOOMED, from: { x: 0, y: 0 }, distance: 1, moved: false, onPhoto: false, pointerType: '', lastTap: { time: 0, x: 0, y: 0 } });
+  const restartGesture = () => {
+    const g = gesture.current;
+    const [a, b] = [...g.pointers.values()];
+    g.start = viewRef.current;
+    if (a) g.from = toStage(b ? (a.x + b.x) / 2 : a.x, b ? (a.y + b.y) / 2 : a.y);
+    g.distance = a && b ? Math.hypot(a.x - b.x, a.y - b.y) || 1 : 1;
+  };
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const g = gesture.current;
+    const target = event.target as HTMLElement;
+    if (!g.pointers.size) { g.moved = false; g.onPhoto = target.tagName === 'IMG'; }
+    if (!url || event.button !== 0 || target.closest('button')) return;
+    g.pointerType = event.pointerType;
+    g.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { pointerX: event.clientX, pointerY: event.clientY, x: view.x, y: view.y };
+    restartGesture();
   };
-  const moveDrag = (event: React.PointerEvent<HTMLImageElement>) => {
-    const drag = dragRef.current;
-    if (drag) setView((current) => ({ ...current, x: drag.x + event.clientX - drag.pointerX, y: drag.y + event.clientY - drag.pointerY }));
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const g = gesture.current;
+    if (!g.pointers.has(event.pointerId)) return;
+    g.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const [a, b] = [...g.pointers.values()] as [Point, Point | undefined];
+    if (b) {
+      g.moved = true;
+      applyView(zoomedView(g.start, g.from, toStage((a.x + b.x) / 2, (a.y + b.y) / 2), g.start.scale * Math.hypot(a.x - b.x, a.y - b.y) / g.distance));
+      return;
+    }
+    const point = toStage(a.x, a.y);
+    if (Math.hypot(point.x - g.from.x, point.y - g.from.y) > 4) g.moved = true;
+    if (g.moved && g.start.scale > 1) applyView({ ...g.start, x: g.start.x + point.x - g.from.x, y: g.start.y + point.y - g.from.y });
   };
-  const endDrag = () => { dragRef.current = null; };
+  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const g = gesture.current;
+    if (!g.pointers.delete(event.pointerId)) return;
+    if (event.type === 'pointerup' && event.pointerType === 'touch' && !g.moved && !g.pointers.size) {
+      const isDoubleTap = event.timeStamp - g.lastTap.time < 300 && Math.hypot(event.clientX - g.lastTap.x, event.clientY - g.lastTap.y) < 30;
+      g.lastTap = isDoubleTap ? { time: 0, x: 0, y: 0 } : { time: event.timeStamp, x: event.clientX, y: event.clientY };
+      if (isDoubleTap) toggleZoom(event.clientX, event.clientY);
+    }
+    restartGesture();
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -106,10 +150,10 @@ export function PhotoViewer({ name, load, onClose, children, counter, onPrevious
         <button type="button" onClick={onClose} aria-label="Zamknij" className={topButton}><X className="size-5" /></button>
       </div>
       {counter && <div className="absolute top-4 left-4 z-10 rounded-full bg-white/10 px-2.5 py-1 font-mono text-xs text-white">{counter}</div>}
-      <div ref={stageRef} className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
+      <div ref={stageRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onClickCapture={(e) => { if (gesture.current.moved || gesture.current.onPhoto) e.stopPropagation(); }} onDoubleClick={(e) => { if (gesture.current.onPhoto && gesture.current.pointerType !== 'touch') toggleZoom(e.clientX, e.clientY); }} className="relative flex min-h-0 w-full flex-1 touch-none items-center justify-center overflow-hidden">
         {onPrevious && <button type="button" onClick={(e) => { e.stopPropagation(); onPrevious(); }} aria-label="Poprzednie zdjęcie" title="Poprzednie zdjęcie (←)" className={`${arrowButton} left-0`}><ChevronLeft className="size-6" /></button>}
         {onNext && <button type="button" onClick={(e) => { e.stopPropagation(); onNext(); }} aria-label="Następne zdjęcie" title="Następne zdjęcie (→)" className={`${arrowButton} right-0`}><ChevronRight className="size-6" /></button>}
-        {url ? <img src={url} alt={name} draggable={false} title={view.scale > 1 ? 'Przeciągnij, aby przesunąć (dwuklik: pomniejsz)' : 'Kółko myszy lub dwuklik: przybliż'} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { if (view.scale > 1) setView(UNZOOMED); else zoomAt(e.clientX, e.clientY, 2.5); }} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }} className={`max-h-full max-w-full rounded-md object-contain select-none ${view.scale > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`} /> : error ?<p className="text-sm text-red-300">{error}</p> : <Loader2 className="size-6 animate-spin text-white" />}
+        {url ? <img src={url} alt={name} draggable={false} title={view.scale > 1 ? 'Przeciągnij, aby przesunąć (dwuklik: 100%)' : 'Kółko myszy: przybliż lub oddal (dwuklik: przybliż)'} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }} className={`max-h-full max-w-full rounded-md object-contain select-none ${view.scale > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`} /> : error ?<p className="text-sm text-red-300">{error}</p> : <Loader2 className="size-6 animate-spin text-white" />}
       </div>
       {children && <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg shrink-0">{children}</div>}
     </div>,
