@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Cake, Flower2, Hourglass, Link2, Pencil, Trash2, Users, Waypoints, X } from 'lucide-react';
 import type { Gender, GraveDetails, PeopleById, Person, UnionDetails } from '../types/person';
 import { siblingIds, type NewPersonNames, type PersonDetails, type RelativeKind } from '../lib/treeEdits';
@@ -19,6 +19,7 @@ import { LinkedText } from './LinkedText';
 import { MentionText } from './MentionText';
 import { mentionsOf } from '../lib/mentions';
 import { usePhotosContext } from '../hooks/usePhotoQueue';
+import { DEFAULT_DRAWER_WIDTH, useDrawerWidth } from '../hooks/useDrawerWidth';
 
 export interface PersonEditActions {
   onStartEdit: () => void;
@@ -226,8 +227,38 @@ function DrawerBody({ person, people, graves, gravesEnabled, editing, isNew, des
   );
 }
 
+const RESIZE_STEP = 24;
+
+// The panel's left edge: drag it, or focus it and use the arrow keys, to set the width; a double click restores the default.
+function ResizeHandle({ panel, width, onResize }: { panel: React.RefObject<HTMLElement | null>; width: number; onResize: (width: number, persist?: boolean) => void }) {
+  const widthFor = (clientX: number) => panel.current!.getBoundingClientRect().right - clientX;
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Szerokość panelu"
+      aria-valuenow={width}
+      tabIndex={0}
+      title="Przeciągnij, aby zmienić szerokość (dwuklik: domyślna)"
+      onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); }}
+      onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) onResize(widthFor(event.clientX), false); }}
+      onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) onResize(widthFor(event.clientX)); }}
+      onDoubleClick={() => onResize(DEFAULT_DRAWER_WIDTH)}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft') { event.preventDefault(); onResize(width + RESIZE_STEP); }
+        else if (event.key === 'ArrowRight') { event.preventDefault(); onResize(width - RESIZE_STEP); }
+      }}
+      className="group/resize absolute inset-y-0 -left-1.5 z-10 hidden w-3 cursor-col-resize touch-none outline-none sm:block"
+    >
+      <div className="mx-auto h-full w-0.5 bg-transparent transition-colors group-hover/resize:bg-zinc-300 group-focus-visible/resize:bg-zinc-400 group-active/resize:bg-zinc-400 dark:group-hover/resize:bg-zinc-700 dark:group-active/resize:bg-zinc-600" />
+    </div>
+  );
+}
+
 export function PersonDrawer({ person, open, ...rest }: PersonDrawerProps) {
   const { onClose } = rest;
+  const panelRef = useRef<HTMLElement>(null);
+  const { width, setWidth } = useDrawerWidth();
 
   useEffect(() => {
     if (!open) return;
@@ -241,8 +272,10 @@ export function PersonDrawer({ person, open, ...rest }: PersonDrawerProps) {
 
   // Visibility is only transitioned on close (to keep the panel visible while it slides out); on open it must flip immediately so autoFocus inside works.
   return (
-    <aside inert={!open} className={`absolute inset-y-0 right-0 z-30 flex w-full flex-col border-l border-zinc-200 bg-white duration-300 ease-out sm:w-[400px] dark:border-zinc-800 dark:bg-zinc-950 ${open ? 'visible translate-x-0 shadow-2xl transition-[translate,box-shadow]' : 'pointer-events-none invisible translate-x-full transition-[translate,box-shadow,visibility]'}`}>
+    <aside ref={panelRef} inert={!open} style={{ '--drawer-width': `${width}px` } as CSSProperties} className={`absolute inset-y-0 right-0 z-30 flex w-full flex-col border-l border-zinc-200 bg-white duration-300 ease-out sm:w-(--drawer-width) sm:max-w-[75%] dark:border-zinc-800 dark:bg-zinc-950 ${open ? 'visible translate-x-0 shadow-2xl transition-[translate,box-shadow]' : 'pointer-events-none invisible translate-x-full transition-[translate,box-shadow,visibility]'}`}>
+      <ResizeHandle panel={panelRef} width={width} onResize={setWidth} />
       {person && <DrawerBody key={person.id} person={person} {...rest} />}
+
     </aside>
   );
 }

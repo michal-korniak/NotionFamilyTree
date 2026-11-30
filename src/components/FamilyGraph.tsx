@@ -8,6 +8,7 @@ import { relationsTo, relationStyles, type Relation } from '../lib/relationColor
 import { computeFamilyRoutes, familySegments, type FamilyRoute } from '../lib/familyRoutes';
 import { FamilyEdge } from './FamilyEdge';
 import { PersonNode, type HighlightState, type PersonFlowNode } from './PersonNode';
+import { storedDrawerWidth } from '../hooks/useDrawerWidth';
 
 export interface FocusRequest {
   id: string;
@@ -47,7 +48,6 @@ const POLISH_ARIA_LABELS = {
 // Above every edge layer (edges use z-index 0–3 to order colours), so lines never draw over a card.
 const NODE_Z_INDEX = 10;
 const FOCUS_ZOOM = 1.1;
-const DRAWER_WIDTH = 400;
 // Clamped so a tiny tree isn't blown up and a wide tree on a phone stays readable (the minimap and panning cover the rest).
 const FIT_VIEW_OPTIONS = { padding: 0.15, minZoom: 0.4, maxZoom: 1, duration: 300 };
 
@@ -115,8 +115,8 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, union
     handledFocusRef.current = focusRequest;
     const position = layout.positions.get(focusRequest.id);
     if (!position) return;
-    // Focus always opens the 400px drawer on wider screens, so center within the area left of it.
-    const drawerOffset = window.matchMedia('(min-width: 640px)').matches ? DRAWER_WIDTH / 2 / FOCUS_ZOOM : 0;
+    // Focus always opens the drawer on wider screens, so center within the area left of it.
+    const drawerOffset = window.matchMedia('(min-width: 640px)').matches ? storedDrawerWidth() / 2 / FOCUS_ZOOM : 0;
     viewportPinnedRef.current = true;
     void setCenter(position.x + NODE_WIDTH / 2 + drawerOffset, position.y + NODE_HEIGHT / 2, { zoom: FOCUS_ZOOM, duration: 600 });
   }, [focusRequest, layout, setCenter]);
