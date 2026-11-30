@@ -15,7 +15,8 @@ export function searchPeople(people: PeopleById, query: string, limit = Infinity
     const name = normalizeForSearch(`${displayName(person)} ${person.name}`);
     if (!terms.every((t) => name.includes(t))) continue;
     const score = name.startsWith(terms[0]!) ? 0 : name.split(/\s+/).some((w) => w.startsWith(terms[0]!)) ? 1 : 2;
-    matches.push({ person, uncertain: name.includes('?') || name.includes('nieznan'), score });
+    const withoutSurname = !displayName(person).trim().includes(' ');
+    matches.push({ person, uncertain: withoutSurname || name.includes('?') || name.includes('nieznan'), score });
   }
   return matches.sort((a, b) => Number(a.uncertain) - Number(b.uncertain) || a.score - b.score ||displayName(a.person).localeCompare(displayName(b.person))).slice(0, limit).map((m) => m.person);
 }
