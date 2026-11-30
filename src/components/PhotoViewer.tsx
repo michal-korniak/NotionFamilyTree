@@ -16,8 +16,8 @@ interface PhotoViewerProps {
 }
 
 const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
-const arrowButton = 'absolute top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white hover:bg-white/25';
-const topButton = 'grid size-9 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-40';
+const arrowButton = 'absolute top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-zinc-900/70 text-white hover:bg-zinc-800/90';
+const topButton = 'grid size-9 place-items-center rounded-full bg-zinc-900/70 text-white hover:bg-zinc-800/90 disabled:opacity-40';
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 8;
 
@@ -144,12 +144,12 @@ export function PhotoViewer({ name, load, onClose, children, counter, onPrevious
   }, [onClose, onPrevious, onNext]);
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={name} onClick={onClose} className="fixed inset-0 z-[70] flex flex-col items-center gap-3 bg-zinc-950/90 p-4">
+    <div role="dialog" aria-modal="true" aria-label={name} onClick={onClose} className="fixed inset-0 z-[70] flex flex-col items-center gap-3 bg-zinc-950/90 px-4 pt-14 pb-4">
       <div className="absolute top-3 right-3 z-10 flex gap-2">
         <button type="button" onClick={(e) => { e.stopPropagation(); if (url) void downloadPhoto(url, name); }} disabled={!url} aria-label="Pobierz zdjęcie" title="Pobierz zdjęcie" className={topButton}><Download className="size-5" /></button>
         <button type="button" onClick={onClose} aria-label="Zamknij" className={topButton}><X className="size-5" /></button>
       </div>
-      {counter && <div className="absolute top-4 left-4 z-10 rounded-full bg-white/10 px-2.5 py-1 font-mono text-xs text-white">{counter}</div>}
+      {counter && <div className="absolute top-4 left-4 z-10 rounded-full bg-zinc-900/70 px-2.5 py-1 font-mono text-xs text-white">{counter}</div>}
       <div ref={stageRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onClickCapture={(e) => { if (gesture.current.moved || gesture.current.onPhoto) e.stopPropagation(); }} onDoubleClick={(e) => { if (gesture.current.onPhoto && gesture.current.pointerType !== 'touch') toggleZoom(e.clientX, e.clientY); }} className="relative flex min-h-0 w-full flex-1 touch-none items-center justify-center overflow-hidden">
         {onPrevious && <button type="button" onClick={(e) => { e.stopPropagation(); onPrevious(); }} aria-label="Poprzednie zdjęcie" title="Poprzednie zdjęcie (←)" className={`${arrowButton} left-0`}><ChevronLeft className="size-6" /></button>}
         {onNext && <button type="button" onClick={(e) => { e.stopPropagation(); onNext(); }} aria-label="Następne zdjęcie" title="Następne zdjęcie (→)" className={`${arrowButton} right-0`}><ChevronRight className="size-6" /></button>}
