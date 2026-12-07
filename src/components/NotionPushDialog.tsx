@@ -27,7 +27,7 @@ interface NotionPushDialogProps {
 }
 
 const kindLabel: Record<NotionChange['kind'], { label: string; className: string }> = {
-  create: { label: 'Nowa', className: 'bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300' },
+  create: { label: 'Nowa osoba', className: 'bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300' },
   restore: { label: 'Przywróć', className: 'bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300' },
   update: { label: 'Zmiana', className: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300' },
   trash: { label: 'Do kosza', className: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300' },

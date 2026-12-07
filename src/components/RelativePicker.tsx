@@ -82,7 +82,7 @@ export function RelativePicker({ people, exclude, placeholder, onPick, onCreate,
     // The blur check waits a tick because switching between the search box and the new-person form removes the focused field before the other one takes focus.
     <div onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('input')) e.preventDefault(); }} onBlur={(e) => { const container = e.currentTarget; window.setTimeout(() => { if (!container.contains(document.activeElement)) onClose(); }); }} className="mb-2 rounded-md border border-zinc-300 bg-white p-1 shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
       <div role="tablist" aria-label="Wyszukaj albo dodaj" className="mb-1 grid grid-cols-2 gap-0.5 rounded-md bg-zinc-100 p-0.5 dark:bg-zinc-800">
-        {([['add', 'Dodaj nową', UserPlus], ['search', 'Wyszukaj', Search]] as const).map(([mode, label, Icon]) => {
+        {([['add', 'Dodaj nową osobę', UserPlus], ['search', 'Wyszukaj', Search]] as const).map(([mode, label, Icon]) => {
           const active = (mode === 'add') === (draft !== null);
           return <button key={mode} type="button" role="tab" aria-selected={active} onClick={() => setDraft(mode === 'add' ? draft ?? emptyDraft() : null)} className={`inline-flex items-center justify-center gap-1.5 rounded px-2 py-1 text-xs font-medium transition-colors ${active ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-950 dark:text-zinc-100' : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100'}`}><Icon className="size-3.5" />{label}</button>;
         })}
@@ -145,7 +145,7 @@ export function RelativePicker({ people, exclude, placeholder, onPick, onCreate,
               </form>
             </li>
           )}
-          {!draft && query.trim() && results.length === 0 && <li className="px-2 py-1.5 text-xs text-zinc-500">Nie znaleziono. Nową osobę dodasz w zakładce „Dodaj nową”.</li>}
+          {!draft && query.trim() && results.length === 0 && <li className="px-2 py-1.5 text-xs text-zinc-500">Nie znaleziono. Nową osobę dodasz w zakładce „Dodaj nową osobę”.</li>}
           {error && <li className="px-2 py-1.5 text-xs text-red-600 dark:text-red-400">{error}</li>}
         </ul>
       )}
