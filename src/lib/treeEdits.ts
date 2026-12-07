@@ -3,7 +3,7 @@ import { composeName, unknownPersonName, type UnknownRelativeKind } from './name
 
 export type RelationKind = 'parents' | 'children' | 'spouses';
 
-export type PersonDetails = Pick<Person, 'name' | 'gender' | 'birthDate' | 'deathDate' | 'birthPlace' | 'deathPlace' | 'graveId' | 'biography' | 'givenNames' | 'birthSurname' | 'marriedSurname'>;
+export type PersonDetails = Pick<Person, 'name' | 'gender' | 'birthDate' | 'deathDate' | 'birthPlace' | 'deathPlace' | 'graveId' | 'biography' | 'honorific' | 'givenNames' | 'birthSurname' | 'marriedSurname'>;
 
 export type EditResult = { ok: true; people: PeopleById } | { ok: false; error: string };
 
@@ -154,7 +154,7 @@ export interface NewPersonNames {
 }
 
 export function createRelative(people: PeopleById, id: string, kind: RelativeKind, names: NewPersonNames, gender: Gender): EditResult & { id?: string } {
-  const parts = { givenNames: names.givenNames, birthSurname: '', marriedSurname: names.surname };
+  const parts = { honorific: '', givenNames: names.givenNames, birthSurname: '', marriedSurname: names.surname };
   const { people: withNew, id: newId } = createPerson(people, { name: composeName(parts), ...parts, gender });
   const result = addRelative(withNew, id, kind, newId);
   return result.ok ? { ...result, id: newId } : result;

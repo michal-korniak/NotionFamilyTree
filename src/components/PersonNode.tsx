@@ -4,7 +4,7 @@ import type { Person } from '../types/person';
 import { formatLifeYears, isDeceased } from '../lib/dates';
 import { NODE_HEIGHT, NODE_WIDTH } from '../lib/layout';
 import { Avatar } from './Avatar';
-import { displayName } from '../lib/names';
+import { displayName, nameWithoutHonorific } from '../lib/names';
 import { relationLabel, relationStyles, type Relation } from '../lib/relationColors';
 
 export type HighlightState = 'selected' | Relation | 'dimmed' | 'normal';
@@ -49,7 +49,7 @@ function PersonNodeComponent({ data }: NodeProps<PersonFlowNode>) {
       <Handle type="target" position={Position.Left} id="left" className={hiddenHandle} isConnectable={false} />
       <Handle type="source" position={Position.Right} id="right" className={hiddenHandle} isConnectable={false} />
       {isRelation(highlight) && <span className={`pointer-events-none absolute -top-2.5 left-3 rounded-full border px-2 py-px text-[10px] leading-4 font-medium ${relationStyles[highlight].badge}`}>{relationLabel(highlight, person.gender, unionKind)}</span>}
-      <Avatar name={displayName(person)} gender={person.gender} deceased={isDeceased(person)} />
+      <Avatar name={nameWithoutHonorific(person)} gender={person.gender} deceased={isDeceased(person)} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100" title={displayName(person)}>{displayName(person)}</div>
         {formatLifeYears(person) && <div className="mt-0.5 font-mono text-xs text-zinc-500 dark:text-zinc-400">{formatLifeYears(person)}</div>}

@@ -28,7 +28,7 @@ interface PersonFormProps {
   gravesEnabled: boolean;
 }
 
-type FormValues = Record<'givenNames' | 'birthSurname' | 'marriedSurname' | 'birthDate' | 'deathDate' | 'birthPlace' | 'deathPlace' | 'biography', string> & { gender: Gender | null; deceased: boolean };
+type FormValues = Record<'honorific' | 'givenNames' | 'birthSurname' | 'marriedSurname' | 'birthDate' | 'deathDate' | 'birthPlace' | 'deathPlace' | 'biography', string> & { gender: Gender | null; deceased: boolean };
 
 type GraveValues = Record<keyof GraveDetails, string>;
 
@@ -125,7 +125,7 @@ export function PersonForm({ person, isNew = false, onSave, onCancel, notionPage
     if (Object.keys(found).length) return false;
     // A placeholder saved with no name stays a placeholder: it keeps the gender-matching "Nieznany" name and no name parts, which would otherwise display as "?".
     const nameless = !fullName;
-    const details: PersonDetails = { name: nameless ? unknownPersonName(values.gender ?? 'U') : fullName, givenNames: nameless ? undefined : values.givenNames.trim(), birthSurname: nameless ? undefined : values.birthSurname.trim(), marriedSurname: nameless ? undefined : values.marriedSurname.trim(), gender: values.gender ?? 'U', birthDate: optional(values.birthDate), deathDate: values.deceased ? optional(values.deathDate) ?? (deceasedByAge(person) ? undefined : 'nieznana') : undefined, birthPlace: optional(values.birthPlace), deathPlace: values.deceased ? optional(values.deathPlace) : undefined, graveId: (values.deceased && graveId) || undefined, biography: optional(resolveTypedMentions(values.biography, people)) };
+    const details: PersonDetails = { name: nameless ? unknownPersonName(values.gender ?? 'U') : fullName, honorific: nameless ? undefined : values.honorific.trim(), givenNames: nameless ? undefined : values.givenNames.trim(), birthSurname: nameless ? undefined : values.birthSurname.trim(), marriedSurname: nameless ? undefined : values.marriedSurname.trim(), gender: values.gender ?? 'U', birthDate: optional(values.birthDate), deathDate: values.deceased ? optional(values.deathDate) ?? (deceasedByAge(person) ? undefined : 'nieznana') : undefined, birthPlace: optional(values.birthPlace), deathPlace: values.deceased ? optional(values.deathPlace) : undefined, graveId: (values.deceased && graveId) || undefined, biography: optional(resolveTypedMentions(values.biography, people)) };
     const grave = values.deceased && graveId ? { id: graveId, details: { name: graveTitle(undefined, [...buriedWith, { ...person, ...details }]), cemetery: optional(graveValues.cemetery), info: optional(graveValues.info) } } : undefined;
     photoDraft.keep(values.deceased ? photoOwners : [person.id]);
     onSave(details, grave);
@@ -139,9 +139,14 @@ export function PersonForm({ person, isNew = false, onSave, onCancel, notionPage
 
   return (
     <form onSubmit={submit} onKeyDown={handleKeyDown} className="space-y-4" noValidate>
-      <Field label="Imiona" error={errors.givenNames}>
-        <input autoFocus={focusOnOpen()} value={values.givenNames} onChange={(e) => set('givenNames', e.target.value)} aria-invalid={Boolean(errors.givenNames)} className={inputClass} />
-      </Field>
+      <div className="grid grid-cols-[6rem_1fr] gap-3">
+        <Field label="Tytuł">
+          <input value={values.honorific} placeholder="np. ks., dr" onChange={(e) => set('honorific', e.target.value)} className={inputClass} />
+        </Field>
+        <Field label="Imiona" error={errors.givenNames}>
+          <input autoFocus={focusOnOpen()} value={values.givenNames} onChange={(e) => set('givenNames', e.target.value)} aria-invalid={Boolean(errors.givenNames)} className={inputClass} />
+        </Field>
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Nazwisko">
           <input value={values.marriedSurname} onChange={(e) => set('marriedSurname', e.target.value)} className={inputClass} />

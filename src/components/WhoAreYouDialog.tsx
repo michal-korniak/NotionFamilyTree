@@ -3,7 +3,7 @@ import { Search, UserPlus, UserRound } from 'lucide-react';
 import type { Gender, PeopleById } from '../types/person';
 import { formatLifeYears, isDeceased } from '../lib/dates';
 import { searchPeople } from '../lib/search';
-import { displayName, isUnknownPerson } from '../lib/names';
+import { displayName, nameWithoutHonorific, isUnknownPerson } from '../lib/names';
 import { Avatar } from './Avatar';
 
 interface WhoAreYouDialogProps {
@@ -79,7 +79,7 @@ export function WhoAreYouDialog({ people, currentMeId, onChoose, onCreate, onCan
               {results.map((person) => (
                 <li key={person.id}>
                   <button type="button" onClick={() => onChoose(person.id)} className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 ${person.id === currentMeId ? 'bg-zinc-100 dark:bg-zinc-800' : ''}`}>
-                    <Avatar name={displayName(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
+                    <Avatar name={nameWithoutHonorific(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
                     <span className="min-w-0 flex-1 truncate text-sm">{displayName(person)}</span>
                     <span className="font-mono text-[11px] text-zinc-500">{formatLifeYears(person)}</span>
                     {person.id === currentMeId && <span className="text-[11px] font-medium text-zinc-500">obecnie</span>}

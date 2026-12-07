@@ -57,21 +57,22 @@ function textLines(level: number, tag: string, value: string): string[] {
   return lines;
 }
 
-function nameLine(given: string, surname: string, type?: string): string[] {
-  return [`1 NAME ${given ? `${given} ` : ''}/${surname}/`, ...(given ? [`2 GIVN ${given}`] : []), ...(surname ? [`2 SURN ${surname}`] : []), ...(type ? [`2 TYPE ${type}`] : [])];
+function nameLine(given: string, surname: string, type?: string, honorific = ''): string[] {
+  return [`1 NAME ${honorific ? `${honorific} ` : ''}${given ? `${given} ` : ''}/${surname}/`, ...(honorific ? [`2 NPFX ${honorific}`] : []), ...(given ? [`2 GIVN ${given}`] : []), ...(surname ? [`2 SURN ${surname}`] : []), ...(type ? [`2 TYPE ${type}`] : [])];
 }
 
 function personNames(person: Person): string[] {
   const given = (person.givenNames ?? '').trim();
   const birth = (person.birthSurname ?? '').trim();
   const married = (person.marriedSurname ?? '').trim();
+  const honorific = (person.honorific ?? '').trim();
   // Records without name parts (added before they existed) only have the full name; the last word is taken as the surname.
   if (person.givenNames === undefined && !birth && !married) {
     const words = person.name.trim().split(/\s+/);
     return nameLine(words.length > 1 ? words.slice(0, -1).join(' ') : words[0] ?? '', words.length > 1 ? words.at(-1)! : '');
   }
-  if (married && birth && married !== birth) return [...nameLine(given, married, 'married'), ...nameLine(given, birth, 'birth')];
-  return nameLine(given, married || birth);
+  if (married && birth && married !== birth) return [...nameLine(given, married, 'married', honorific), ...nameLine(given, birth, 'birth', honorific)];
+  return nameLine(given, married || birth, undefined, honorific);
 }
 
 function event(tag: string, date: string | undefined, place: string | undefined, extra: string[] = []): string[] {

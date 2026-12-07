@@ -15,6 +15,8 @@ export interface Person {
   spouses: string[];
   biography?: string;
   // '' means the source says there is no first name; undefined means unknown (e.g. a person added in the app).
+  // Written before the name: "ks.", "dr", "gen."; empty for most people.
+  honorific?: string;
   givenNames?: string;
   birthSurname?: string;
   marriedSurname?: string;

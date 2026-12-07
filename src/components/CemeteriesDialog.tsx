@@ -3,7 +3,7 @@ import { Church, Combine, Pencil, Search, Trash2, X } from 'lucide-react';
 import type { GraveDetails, PeopleById, Person } from '../types/person';
 import { buriedIn, cemeteryGroups, closenessTo, graveTitle } from '../lib/graves';
 import { formatLifeYears, isDeceased } from '../lib/dates';
-import { displayName } from '../lib/names';
+import { displayName, nameWithoutHonorific } from '../lib/names';
 import { countOf } from '../lib/plural';
 import { GRAVES } from '../lib/notion/notionMapping';
 import { usePhotoDraft, usePhotosContext } from '../hooks/usePhotoQueue';
@@ -66,7 +66,7 @@ function BuriedList({ buried, onSelectPerson }: { buried: Person[]; onSelectPers
       {buried.map((person) => {
         const content = (
           <>
-            <Avatar name={displayName(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
+            <Avatar name={nameWithoutHonorific(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
             <span className="min-w-0 flex-1 truncate text-sm">{displayName(person)}</span>
             <span className="font-mono text-[11px] text-zinc-500">{formatLifeYears(person)}</span>
           </>

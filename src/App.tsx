@@ -228,7 +228,7 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
   const goHome = useCallback(() => { activateTab(HOME_TAB_ID); close(); }, [activateTab, close]);
   const chooseMe = useCallback((id: string) => { setMe(id); setChangingMe(false); close(); }, [setMe, close]);
   const createMe = useCallback((givenNames: string, surname: string, gender: Gender) => {
-    const { people: next, id } = createPerson(people, { name: composeName({ givenNames, birthSurname: surname, marriedSurname: '' }), givenNames, birthSurname: surname, marriedSurname: '', gender });
+    const { people: next, id } = createPerson(people, { name: composeName({ honorific: '', givenNames, birthSurname: surname, marriedSurname: '' }), givenNames, birthSurname: surname, marriedSurname: '', gender });
     commit(next);
     setMe(id);
     setChangingMe(false);

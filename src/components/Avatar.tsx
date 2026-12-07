@@ -9,7 +9,8 @@ const genderClasses: Record<Gender, string> = {
 };
 
 function initials(name: string): string {
-  const parts = name.split(/\s+/).filter(Boolean);
+  // Words that do not start with a letter, like a nickname in parentheses ("Jurak (Kapka)"), give no initial.
+  const parts = name.split(/\s+/).filter((word) => /^\p{L}/u.test(word));
   const letters = parts.length > 1 ? [parts[0]![0], parts[parts.length - 1]![0]] : [parts[0]?.[0]];
   return letters.join('').toUpperCase() || '?';
 }

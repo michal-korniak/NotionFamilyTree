@@ -5,6 +5,7 @@ type Column = [name: string, type: string, note?: string];
 
 const peopleColumns: Column[] = [
   [PEOPLE.name, 'Tytuł', 'kolumna wymagana'],
+  [PEOPLE.honorific, 'Tekst', 'opcjonalna; np. ks., dr, gen. przed imieniem'],
   [PEOPLE.givenNames, 'Tekst'],
   [PEOPLE.birthSurname, 'Tekst'],
   [PEOPLE.marriedSurname, 'Tekst'],

@@ -5,7 +5,7 @@ import type { NewPersonNames } from '../lib/treeEdits';
 import { formatLifeYears, isDeceased } from '../lib/dates';
 import { searchPeople } from '../lib/search';
 import { Avatar } from './Avatar';
-import { displayName, type UnknownRelativeKind } from '../lib/names';
+import { displayName, nameWithoutHonorific, type UnknownRelativeKind } from '../lib/names';
 
 const MAX_RESULTS = 6;
 
@@ -116,7 +116,7 @@ export function RelativePicker({ people, exclude, placeholder, onPick, onCreate,
           {results.map((person, index) => (
             <li key={person.id}>
               <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => choose(index)} onMouseEnter={() => setActiveIndex(index)} className={optionClass(index)}>
-                <Avatar name={displayName(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
+                <Avatar name={nameWithoutHonorific(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
                 <span className="min-w-0 flex-1 truncate text-sm">{displayName(person)}</span>
                 <span className="font-mono text-[11px] text-zinc-500">{formatLifeYears(person)}</span>
               </button>

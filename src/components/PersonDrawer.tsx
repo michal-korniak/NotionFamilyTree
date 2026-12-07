@@ -5,7 +5,7 @@ import { siblingIds, type NewPersonNames, type PersonDetails, type RelativeKind 
 import { computeAge, formatDate, formatLifeYears, hasKnownDate, isDeceased } from '../lib/dates';
 import { relativesOf } from '../lib/relationships';
 import { Avatar } from './Avatar';
-import { displayName, maidenName, type UnknownRelativeKind } from '../lib/names';
+import { displayName, nameWithoutHonorific, maidenName, type UnknownRelativeKind } from '../lib/names';
 import { GenderBadge } from './GenderBadge';
 import { IconButton } from './IconButton';
 import { PersonForm } from './PersonForm';
@@ -103,7 +103,7 @@ function PersonDetailsView({ person, people, graves, relationToMe, actions, onSe
   return (
     <>
       <div className="flex items-center gap-4">
-        <Avatar name={displayName(person)} gender={person.gender} size="lg" deceased={isDeceased(person)} />
+        <Avatar name={nameWithoutHonorific(person)} gender={person.gender} size="lg" deceased={isDeceased(person)} />
         <div className="min-w-0">
           <h2 className="text-lg leading-tight font-semibold break-words">{displayName(person)}</h2>
           {maidenName(person) && <div className="mt-0.5 text-sm text-zinc-500">z domu {maidenName(person)}</div>}

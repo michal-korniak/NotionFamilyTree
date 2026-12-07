@@ -5,7 +5,7 @@ import type { PeopleById, Person } from '../types/person';
 import { formatLifeYears, isDeceased } from '../lib/dates';
 import { searchPeople } from '../lib/search';
 import { Avatar } from './Avatar';
-import { displayName } from '../lib/names';
+import { displayName, nameWithoutHonorific } from '../lib/names';
 
 
 interface SearchBarProps {
@@ -80,7 +80,7 @@ function DesktopSearch({ people, onSelect }: SearchBarProps) {
           {results.length === 0 && <li className="px-3 py-2 text-sm text-zinc-500">Brak wyników dla „{query.trim()}”</li>}
           {results.map((person, index) => (
             <li key={person.id} role="option" aria-selected={index === activeIndex} onMouseDown={(e) => { e.preventDefault(); choose(person); }} onMouseEnter={() => setActiveIndex(index)} className={`flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 ${index === activeIndex ? 'bg-zinc-100 dark:bg-zinc-800' : ''}`}>
-              <Avatar name={displayName(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
+              <Avatar name={nameWithoutHonorific(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
               <span className="min-w-0 flex-1 truncate text-sm">{displayName(person)}</span>
               <span className="font-mono text-xs text-zinc-500">{formatLifeYears(person)}</span>
             </li>
@@ -113,7 +113,7 @@ function PhoneSearch({ people, onSelect, onClose }: SearchBarProps & { onClose: 
         {results.map((person) => (
           <li key={person.id}>
             <button type="button" onClick={() => onSelect(person.id)} className="flex w-full items-center gap-3 rounded-md px-2 py-2.5 text-left active:bg-zinc-100 dark:active:bg-zinc-800">
-              <Avatar name={displayName(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
+              <Avatar name={nameWithoutHonorific(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
               <span className="min-w-0 flex-1 truncate text-base">{displayName(person)}</span>
               <span className="font-mono text-xs text-zinc-500">{formatLifeYears(person)}</span>
             </button>

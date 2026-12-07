@@ -4,7 +4,7 @@ import type { Gender, PeopleById, UnionDetails } from '../types/person';
 import { UnionForm } from './UnionForm';
 import { formatLifeYears, isDeceased } from '../lib/dates';
 import { Avatar } from './Avatar';
-import { displayName } from '../lib/names';
+import { displayName, nameWithoutHonorific } from '../lib/names';
 import { RelativePicker, type UnknownRelativeOption } from './RelativePicker';
 import { LinkedText } from './LinkedText';
 import type { NewPersonNames } from '../lib/treeEdits';
@@ -62,7 +62,7 @@ export function RelativeList({ title, relation, ids, people, onSelect, editing, 
             <li key={person.id} className="border-b border-zinc-200 last:border-b-0 dark:border-zinc-800">
               <div className="group/row relative">
                 <button type="button" onClick={() => onSelect(person.id)} className="group flex w-full items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900">
-                  <Avatar name={displayName(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
+                  <Avatar name={nameWithoutHonorific(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{displayName(person)}</span>
                     <span className="block font-mono text-[11px] text-zinc-500">{formatLifeYears(person)}</span>

@@ -3,7 +3,7 @@ import { Search, X } from 'lucide-react';
 import type { PeopleById } from '../types/person';
 import { searchPeople } from '../lib/search';
 import { formatLifeYears, isDeceased } from '../lib/dates';
-import { displayName } from '../lib/names';
+import { displayName, nameWithoutHonorific } from '../lib/names';
 import { Avatar } from './Avatar';
 
 interface PersonPickDialogProps {
@@ -45,7 +45,7 @@ export function PersonPickDialog({ title, people, exclude, onPick, onClose }: Pe
             {results.map((person, index) => (
               <li key={person.id}>
                 <button type="button" onClick={() => onPick(person.id)} onMouseEnter={() => setActiveIndex(index)} className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left ${index === activeIndex ? 'bg-zinc-100 dark:bg-zinc-800' : ''}`}>
-                  <Avatar name={displayName(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
+                  <Avatar name={nameWithoutHonorific(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
                   <span className="min-w-0 flex-1 truncate text-sm">{displayName(person)}</span>
                   <span className="font-mono text-[11px] text-zinc-500">{formatLifeYears(person)}</span>
                 </button>

@@ -30,6 +30,7 @@ export async function createNotionDatabases(token: string, parentPageId: string,
   onProgress?.('Tworzenie bazy Osoby…');
   const people = await client.createDatabase(parentPageId, 'Osoby', {
     [PEOPLE.name]: { title: {} },
+    [PEOPLE.honorific]: richText,
     [PEOPLE.givenNames]: richText,
     [PEOPLE.birthSurname]: richText,
     [PEOPLE.marriedSurname]: richText,

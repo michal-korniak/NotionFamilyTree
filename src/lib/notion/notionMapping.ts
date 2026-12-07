@@ -25,6 +25,7 @@ export const PEOPLE = {
   childrenB: 'Dzieci (po matce)',
   unions: 'Związki',
   externalId: 'ID',
+  honorific: 'Tytuł',
   givenNames: 'Imiona',
   birthSurname: 'Nazwisko rodowe',
   marriedSurname: 'Nazwisko po ślubie',
@@ -61,7 +62,7 @@ export const PHOTOS = {
 } as const;
 
 // Bump when the import starts reading another column, so the next refresh reads every page again instead of only the edited ones.
-export const NOTION_FIELDS_VERSION = 10;
+export const NOTION_FIELDS_VERSION = 11;
 
 export const GRAVE_PHOTO_PROPERTIES = [GRAVES.photos] as const;
 export const SHARED_PHOTO_PROPERTIES = [PHOTOS.file] as const;
@@ -93,6 +94,7 @@ export interface FamilyRecord {
   children: string[];
   spouses: string[];
   biography?: string;
+  honorific: string;
   givenNames: string;
   birthSurname: string;
   marriedSurname: string;
@@ -266,6 +268,7 @@ async function personRecord(client: NotionClient, page: NotionPage, personId: st
     children: toIds([...await relationIds(client, page, PEOPLE.childrenA), ...await relationIds(client, page, PEOPLE.childrenB)]),
     spouses: [],
     biography: textWithMentions(p[PEOPLE.notes], toIds),
+    honorific: text(p[PEOPLE.honorific]) ?? '',
     givenNames: text(p[PEOPLE.givenNames]) ?? '',
     birthSurname: text(p[PEOPLE.birthSurname]) ?? '',
     marriedSurname: text(p[PEOPLE.marriedSurname]) ?? '',
@@ -442,7 +445,7 @@ export async function refreshNotionDatabase(token: string, link: NotionLink, onP
   const records: FamilyRecord[] = [];
   for (const base of link.baseline) {
     if (removedIds.has(base.id) || changedRecords.has(base.id) || !pageIds[base.id]) continue;
-    records.push({ ...base, graveId: base.graveId && graves[base.graveId] ? base.graveId : undefined, gender: base.gender === 'U' ? undefined : base.gender, givenNames: base.givenNames ?? '', birthSurname: base.birthSurname ?? '', marriedSurname: base.marriedSurname ?? '', parents: unlinkChanged(base.parents), children: unlinkChanged(base.children), spouses: [...(spouses.get(base.id) ?? [])] });
+    records.push({ ...base, graveId: base.graveId && graves[base.graveId] ? base.graveId : undefined, gender: base.gender === 'U' ? undefined : base.gender, honorific: base.honorific ?? '', givenNames: base.givenNames ?? '', birthSurname: base.birthSurname ?? '', marriedSurname: base.marriedSurname ?? '', parents: unlinkChanged(base.parents), children: unlinkChanged(base.children), spouses: [...(spouses.get(base.id) ?? [])] });
   }
   for (const record of changedRecords.values()) records.push({ ...record, spouses: [...(spouses.get(record.id) ?? [])] });
 
@@ -561,7 +564,7 @@ function dateProperties(column: string, precisionColumn: string, value: string |
   return { [column]: { date: start ? { start } : null }, [precisionColumn]: { select: precision ? { name: precision } : null } };
 }
 
-export const DETAIL_FIELDS = ['name', 'givenNames', 'birthSurname', 'marriedSurname', 'gender', 'birthDate', 'deathDate', 'birthPlace', 'deathPlace', 'biography'] as const;
+export const DETAIL_FIELDS = ['name', 'honorific', 'givenNames', 'birthSurname', 'marriedSurname', 'gender', 'birthDate', 'deathDate', 'birthPlace', 'deathPlace', 'biography'] as const;
 
 export type DetailField = (typeof DETAIL_FIELDS)[number];
 
@@ -576,6 +579,7 @@ export function detailProperties(person: Person, fields: readonly DetailField[] 
     deathDate: dateProperties(PEOPLE.deathDate, PEOPLE.deathPrecision, person.deathDate, dateColumns),
     deathPlace: { [PEOPLE.deathPlace]: { rich_text: richText(person.deathPlace) } },
     biography: { [PEOPLE.notes]: { rich_text: richTextWithMentions(person.biography, pageIdOf) } },
+    honorific: { [PEOPLE.honorific]: { rich_text: richText(person.honorific) } },
     givenNames: { [PEOPLE.givenNames]: { rich_text: richText(person.givenNames) } },
     birthSurname: { [PEOPLE.birthSurname]: { rich_text: richText(person.birthSurname) } },
     marriedSurname: { [PEOPLE.marriedSurname]: { rich_text: richText(person.marriedSurname) } },

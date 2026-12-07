@@ -127,7 +127,7 @@ function plan(link: NotionLink, current: PeopleById, unions: Record<string, Unio
   return result;
 }
 
-const fieldLabels: Record<DetailField, string> = { name: 'imię i nazwisko', givenNames: 'imiona', birthSurname: 'nazwisko rodowe', marriedSurname: 'nazwisko', gender: 'płeć', birthDate: 'data urodzenia', deathDate: 'data śmierci', birthPlace: 'miejsce urodzenia', deathPlace: 'miejsce śmierci', biography: 'notatki' };
+const fieldLabels: Record<DetailField, string> = { name: 'imię i nazwisko', honorific: 'tytuł', givenNames: 'imiona', birthSurname: 'nazwisko rodowe', marriedSurname: 'nazwisko', gender: 'płeć', birthDate: 'data urodzenia', deathDate: 'data śmierci', birthPlace: 'miejsce urodzenia', deathPlace: 'miejsce śmierci', biography: 'notatki' };
 
 const graveName = (id: string, graves: Record<string, GraveDetails>, link: NotionLink, current: PeopleById) => graveTitle(graves[id] ?? link.graves?.[id], buriedIn(current, id));
 
@@ -317,7 +317,7 @@ export async function pushToNotion(token: string, link: NotionLink, current: Peo
   for (const { person, fields, grave } of p.updated) {
     const before = originalBaseline.get(person.id)?.graveId;
     if (grave && before) retitled.add(before);
-    if (person.graveId && (grave || fields.some((field) => field === 'name' || field === 'givenNames' || field === 'birthSurname' || field === 'marriedSurname'))) retitled.add(person.graveId);
+    if (person.graveId && (grave || fields.some((field) => field === 'name' || field === 'honorific' || field === 'givenNames' || field === 'birthSurname' || field === 'marriedSurname'))) retitled.add(person.graveId);
   }
   const titleOnly = [...retitled].filter((id) => link.graves?.[id] && currentGraves[id] && !p.gravesUpdated.some((update) => update.id === id));
   const total = p.gravesCreated.length + p.created.length * 2 + p.restored.length * 2 + p.updated.length + p.unionsCreated.length + p.unionsRenamed.length + p.unionsUpdated.length + p.unionsTrashed.length + p.gravesUpdated.length + titleOnly.length + p.photosCreated.length + p.photosUpdated.length + photoChangeGroups.length + p.photosTrashed.length + p.gravesTrashed.length + p.trashed.length;
