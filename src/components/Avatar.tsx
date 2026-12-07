@@ -11,7 +11,9 @@ const genderClasses: Record<Gender, string> = {
 function initials(name: string): string {
   // Words that do not start with a letter, like a nickname in parentheses ("Jurak (Kapka)"), give no initial.
   const parts = name.split(/\s+/).filter((word) => /^\p{L}/u.test(word));
-  const letters = parts.length > 1 ? [parts[0]![0], parts[parts.length - 1]![0]] : [parts[0]?.[0]];
+  // A double-barrelled surname gives one initial per part: "Marta Jurak-Czajka" is MJC.
+  const surnameInitials = parts.length > 1 ? parts[parts.length - 1]!.split('-').filter((part) => /^\p{L}/u.test(part)).map((part) => part[0]) : [];
+  const letters = [parts[0]?.[0], ...surnameInitials];
   return letters.join('').toUpperCase() || '?';
 }
 
