@@ -19,8 +19,6 @@ interface FamilyGraphProps {
   people: PeopleById;
   layout: TreeLayout;
   selectedId: string | null;
-  // The person whose tree is shown; a double click on the empty canvas zooms in on them.
-  centerId?: string | null;
   focusRequest: FocusRequest | null;
   theme: Theme;
   viewKey: string;
@@ -54,6 +52,8 @@ const FOCUS_ZOOM = 1.1;
 // Clamped so a tiny tree isn't blown up and a wide tree on a phone stays readable (the minimap and panning cover the rest).
 const FIT_VIEW_OPTIONS = { padding: 0.15, minZoom: 0.4, maxZoom: 1, duration: 300 };
 const DOUBLE_TAP_MS = 350;
+const DOUBLE_TAP_ZOOM_STEP = 2;
+const MAX_ZOOM = 2;
 
 function familyEdgeRelation(route: FamilyRoute, childId: string, selectedId: string): Relation | null {
   if (childId === selectedId) return 'parent';
@@ -100,8 +100,8 @@ function highlightFor(id: string, selectedId: string | null, relations: Map<stri
   return relations.get(id) ?? 'dimmed';
 }
 
-function Graph({ people, layout, selectedId, centerId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu }: FamilyGraphProps) {
-  const { setCenter, fitView } = useReactFlow();
+function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu }: FamilyGraphProps) {
+  const { setCenter, fitView, setViewport, getViewport, screenToFlowPosition } = useReactFlow();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewportPinnedRef = useRef(false);
 
@@ -160,19 +160,21 @@ function Graph({ people, layout, selectedId, centerId, focusRequest, theme, view
   const handleMoveStart = useCallback((event: MouseEvent | TouchEvent | null) => { if (event) viewportPinnedRef.current = true; }, []);
   const handleFitView = useCallback(() => { viewportPinnedRef.current = false; }, []);
 
-  // A double click or double tap on the empty canvas zooms in on the person whose tree this is. It is detected from two pane clicks rather than
-  // dblclick, which phones do not all send for a double tap.
+  // A double click or double tap on the empty canvas zooms in around the tapped point. It is detected from two pane clicks rather than dblclick,
+  // which phones do not all send for a double tap.
   const lastPaneClick = useRef(0);
-  const handlePaneClick = useCallback(() => {
+  const handlePaneClick = useCallback((event: React.MouseEvent) => {
     const now = Date.now();
     const isDouble = now - lastPaneClick.current < DOUBLE_TAP_MS;
     lastPaneClick.current = isDouble ? 0 : now;
     if (!isDouble) { onSelect(null); return; }
-    const position = centerId ? layout.positions.get(centerId) : undefined;
-    if (!position) return;
+    const bounds = containerRef.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const point = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    const zoom = Math.min(getViewport().zoom * DOUBLE_TAP_ZOOM_STEP, MAX_ZOOM);
     viewportPinnedRef.current = true;
-    void setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, { zoom: FOCUS_ZOOM, duration: 400 });
-  }, [onSelect, centerId, layout, setCenter]);
+    void setViewport({ x: event.clientX - bounds.left - point.x * zoom, y: event.clientY - bounds.top - point.y * zoom, zoom }, { duration: 300 });
+  }, [onSelect, screenToFlowPosition, getViewport, setViewport]);
   const handleNodeClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => onSelect(node.id), [onSelect]);
   const handleNodeDoubleClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => onOpenFamily?.(node.id), [onOpenFamily]);
   const handleNodeContextMenu = useCallback<NodeMouseHandler<PersonFlowNode>>((event, node) => { event.preventDefault(); onNodeMenu?.(node.id, event.clientX, event.clientY); }, [onNodeMenu]);
@@ -186,7 +188,7 @@ function Graph({ people, layout, selectedId, centerId, focusRequest, theme, view
 
   return (
     <div ref={containerRef} className="size-full">
-      <ReactFlow<PersonFlowNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode={theme} onNodeClick={handleNodeClick} onNodeDoubleClick={handleNodeDoubleClick} onNodeContextMenu={handleNodeContextMenu} onPaneContextMenu={handlePaneContextMenu} zoomOnDoubleClick={false} onPaneClick={handlePaneClick} onMoveStart={handleMoveStart} ariaLabelConfig={POLISH_ARIA_LABELS} nodesDraggable={false} nodesConnectable={false} edgesFocusable={false} minZoom={0.1} maxZoom={2} fitView fitViewOptions={FIT_VIEW_OPTIONS}>
+      <ReactFlow<PersonFlowNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode={theme} onNodeClick={handleNodeClick} onNodeDoubleClick={handleNodeDoubleClick} onNodeContextMenu={handleNodeContextMenu} onPaneContextMenu={handlePaneContextMenu} zoomOnDoubleClick={false} onPaneClick={handlePaneClick} onMoveStart={handleMoveStart} ariaLabelConfig={POLISH_ARIA_LABELS} nodesDraggable={false} nodesConnectable={false} edgesFocusable={false} minZoom={0.1} maxZoom={MAX_ZOOM} fitView fitViewOptions={FIT_VIEW_OPTIONS}>
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} className="text-zinc-300 dark:text-zinc-800" color="currentColor" />
         <Controls showInteractive={false} position="bottom-left" fitViewOptions={FIT_VIEW_OPTIONS} onFitView={handleFitView} />
         <MiniMap<PersonFlowNode> pannable zoomable nodeColor={miniMapColor} nodeBorderRadius={6} maskColor={theme === 'dark' ? 'rgb(9 9 11 / 0.7)' : 'rgb(250 250 250 / 0.7)'} className="hidden! md:block!" />
