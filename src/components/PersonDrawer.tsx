@@ -20,8 +20,7 @@ import { MentionText } from './MentionText';
 import { mentionsOf } from '../lib/mentions';
 import { usePhotosContext } from '../hooks/usePhotoQueue';
 import { DEFAULT_DRAWER_WIDTH, useDrawerWidth } from '../hooks/useDrawerWidth';
-import { useBackHandler } from '../hooks/useBackHandler';
-import { isPhoneLayout } from '../lib/familyView';
+import { useCloseOnBack } from '../hooks/useBackHandler';
 
 export interface PersonEditActions {
   onStartEdit: () => void;
@@ -189,7 +188,7 @@ function DrawerBody({ person, people, graves, gravesEnabled, editing, isNew, des
   return (
     <>
       <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
-        <span className="font-mono text-[11px] text-zinc-400 max-sm:invisible">id: {person.id}</span>
+        <span className="font-mono text-[11px] text-zinc-400">id: {person.id}</span>
         <div className="flex items-center gap-1">
           {!editing && <IconButton label="Edytuj dane" onClick={actions.onStartEdit}><Pencil className="size-4" /></IconButton>}
           <IconButton label="Usuń osobę" onClick={() => setConfirmingDelete(true)}><Trash2 className="size-4" /></IconButton>
@@ -230,9 +229,6 @@ function DrawerBody({ person, people, graves, gravesEnabled, editing, isNew, des
 }
 
 const RESIZE_STEP = 24;
-const SHEET_TAP_PX = 6;
-const SHEET_SWIPE_PX = 40;
-const SHEET_SCROLL_EXPAND_PX = 8;
 
 // The panel's left edge: drag it, or focus it and use the arrow keys, to set the width; a double click restores the default.
 function ResizeHandle({ panel, width, onResize }: { panel: React.RefObject<HTMLElement | null>; width: number; onResize: (width: number, persist?: boolean) => void }) {
@@ -264,22 +260,7 @@ export function PersonDrawer({ person, open, ...rest }: PersonDrawerProps) {
   const { onClose } = rest;
   const panelRef = useRef<HTMLElement>(null);
   const { width, setWidth } = useDrawerWidth();
-  // On a phone the panel is a sheet over the lower half, so the tree and its highlighted relatives stay in view; it is pulled up for the rest,
-  // and editing always uses the whole height.
-  const [expanded, setExpanded] = useState(false);
-  const full = expanded || rest.editing;
-  useEffect(() => { if (!open) setExpanded(false); }, [open]);
-  useBackHandler(open, 1, () => { if (expanded && !rest.editing && isPhoneLayout()) setExpanded(false); else onClose(); return true; });
-  const [dragOffset, setDragOffset] = useState(0);
-  const drag = useRef<{ pointerId: number; startY: number } | null>(null);
-  const endDrag = (clientY: number) => {
-    const dy = clientY - drag.current!.startY;
-    drag.current = null;
-    setDragOffset(0);
-    if (Math.abs(dy) < SHEET_TAP_PX) setExpanded(!full);
-    else if (dy < -SHEET_SWIPE_PX) setExpanded(true);
-    else if (dy > SHEET_SWIPE_PX) { if (full && !rest.editing) setExpanded(false); else onClose(); }
-  };
+  useCloseOnBack(open, onClose);
 
   useEffect(() => {
     if (!open) return;
@@ -293,11 +274,8 @@ export function PersonDrawer({ person, open, ...rest }: PersonDrawerProps) {
 
   // Visibility is only transitioned on close (to keep the panel visible while it slides out); on open it must flip immediately so autoFocus inside works.
   return (
-    <aside ref={panelRef} inert={!open} onScrollCapture={(event) => { if (!full && (event.target as HTMLElement).scrollTop > SHEET_SCROLL_EXPAND_PX) setExpanded(true); }} style={{ '--drawer-width': `${width}px`, ...(dragOffset ? { translate: `0 ${Math.max(0, dragOffset)}px`, transition: 'none' } : {}) } as CSSProperties} className={`absolute inset-y-0 right-0 z-30 flex w-full flex-col border-l border-zinc-200 bg-white duration-300 ease-out sm:w-(--drawer-width) sm:max-w-[75%] max-sm:top-auto max-sm:rounded-t-2xl max-sm:border-t max-sm:border-l-0 dark:border-zinc-800 dark:bg-zinc-950 ${full ? 'max-sm:h-full' : 'max-sm:h-[48%]'} ${open ? 'visible translate-x-0 shadow-2xl transition-[translate,box-shadow,height]' : 'pointer-events-none invisible translate-x-full max-sm:translate-x-0 max-sm:translate-y-full transition-[translate,box-shadow,visibility]'}`}>
+    <aside ref={panelRef} inert={!open} style={{ '--drawer-width': `${width}px` } as CSSProperties} className={`absolute inset-y-0 right-0 z-30 flex w-full flex-col border-l border-zinc-200 bg-white duration-300 ease-out sm:w-(--drawer-width) sm:max-w-[75%] dark:border-zinc-800 dark:bg-zinc-950 ${open ? 'visible translate-x-0 shadow-2xl transition-[translate,box-shadow]' : 'pointer-events-none invisible translate-x-full transition-[translate,box-shadow,visibility]'}`}>
       <ResizeHandle panel={panelRef} width={width} onResize={setWidth} />
-      <div role="button" tabIndex={-1} aria-label={full ? 'Zwiń panel' : 'Rozwiń panel'} onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); drag.current = { pointerId: event.pointerId, startY: event.clientY }; }} onPointerMove={(event) => { if (drag.current?.pointerId === event.pointerId) setDragOffset(event.clientY - drag.current.startY); }} onPointerUp={(event) => { if (drag.current?.pointerId === event.pointerId) endDrag(event.clientY); }} onPointerCancel={() => { drag.current = null; setDragOffset(0); }} className="flex h-6 shrink-0 cursor-grab touch-none items-center justify-center sm:hidden">
-        <span className="h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" />
-      </div>
       {person && <DrawerBody key={person.id} person={person} {...rest} />}
 
     </aside>

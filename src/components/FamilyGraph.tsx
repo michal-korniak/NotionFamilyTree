@@ -32,6 +32,8 @@ interface FamilyGraphProps {
   onPaneMenu?: (x: number, y: number) => void;
   // Centers on the person whose tree is shown; offered in the zoom controls in place of fitting the whole tree.
   onCenter?: () => void;
+  // The person panel covers the right of the canvas while open, so focusing centers within what is left of it.
+  drawerOpen?: boolean;
   centerLabel?: string;
 }
 
@@ -53,9 +55,8 @@ const POLISH_ARIA_LABELS = {
 };
 // Above every edge layer (edges use z-index 0–3 to order colours), so lines never draw over a card.
 const NODE_Z_INDEX = 10;
-const FOCUS_ZOOM = 1.1;
-// The share of the canvas a phone's person sheet covers (its h-[48%]).
-const PHONE_SHEET_SHARE = 0.48;
+// Close enough to read the person, far enough to keep their parents, spouse and children around them in view.
+const FOCUS_ZOOM = 0.8;
 // Clamped so a tiny tree isn't blown up and a wide tree on a phone stays readable (the minimap and panning cover the rest).
 // Fitting a wide family onto a phone would shrink the cards' text to a few pixels, so there it stops at a readable size and the rest is panned to.
 const FIT_VIEW_OPTIONS = { padding: 0.15, minZoom: isPhoneLayout() ? 0.7 : 0.4, maxZoom: 1, duration: 300 };
@@ -108,7 +109,7 @@ function highlightFor(id: string, selectedId: string | null, relations: Map<stri
   return relations.get(id) ?? 'dimmed';
 }
 
-function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu, onCenter, centerLabel }: FamilyGraphProps) {
+function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu, onCenter, centerLabel, drawerOpen }: FamilyGraphProps) {
   const { setCenter, fitView, setViewport, getViewport, screenToFlowPosition } = useReactFlow();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewportPinnedRef = useRef(false);
@@ -127,13 +128,10 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, conte
     handledFocusRef.current = focusRequest;
     const position = layout.positions.get(focusRequest.id);
     if (!position) return;
-    // Focus always opens the drawer on wider screens, so center within the area left of it; on a phone, within the area above the sheet.
-    const phone = isPhoneLayout();
-    const drawerOffset = phone ? 0 : storedDrawerWidth() / 2 / FOCUS_ZOOM;
-    const sheetOffset = phone ? ((containerRef.current?.clientHeight ?? 0) * PHONE_SHEET_SHARE) / 2 / FOCUS_ZOOM : 0;
+    const drawerOffset = drawerOpen && window.matchMedia('(min-width: 640px)').matches ? storedDrawerWidth() / 2 / FOCUS_ZOOM : 0;
     viewportPinnedRef.current = true;
-    void setCenter(position.x + NODE_WIDTH / 2 + drawerOffset, position.y + NODE_HEIGHT / 2 + sheetOffset, { zoom: FOCUS_ZOOM, duration: 600 });
-  }, [focusRequest, layout, setCenter]);
+    void setCenter(position.x + NODE_WIDTH / 2 + drawerOffset, position.y + NODE_HEIGHT / 2, { zoom: FOCUS_ZOOM, duration: 600 });
+  }, [focusRequest, layout, setCenter, drawerOpen]);
 
   // Keep the whole tree in view when the window resizes, until the user pans/zooms or focuses someone; "fit view" in the controls re-enables it.
   useEffect(() => {
@@ -184,17 +182,7 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, conte
     viewportPinnedRef.current = true;
     void setViewport({ x: event.clientX - bounds.left - point.x * zoom, y: event.clientY - bounds.top - point.y * zoom, zoom }, { duration: 300 });
   }, [onSelect, screenToFlowPosition, getViewport, setViewport]);
-  const handleNodeClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => {
-    onSelect(node.id);
-    // A person tapped in the lower half of a phone would end up under their own sheet, so the tree is moved up to keep them in view.
-    const height = containerRef.current?.clientHeight;
-    if (!isPhoneLayout() || !height) return;
-    const { x, y, zoom } = getViewport();
-    const visibleHeight = height * (1 - PHONE_SHEET_SHARE);
-    if (y + (node.position.y + NODE_HEIGHT) * zoom <= visibleHeight) return;
-    viewportPinnedRef.current = true;
-    void setViewport({ x, y: visibleHeight / 2 - (node.position.y + NODE_HEIGHT / 2) * zoom, zoom }, { duration: 300 });
-  }, [onSelect, getViewport, setViewport]);
+  const handleNodeClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => onSelect(node.id), [onSelect]);
   const handleNodeDoubleClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => onOpenFamily?.(node.id), [onOpenFamily]);
   const handleNodeContextMenu = useCallback<NodeMouseHandler<PersonFlowNode>>((event, node) => { event.preventDefault(); onNodeMenu?.(node.id, event.clientX, event.clientY); }, [onNodeMenu]);
   const handlePaneContextMenu = useCallback((event: MouseEvent | React.MouseEvent) => { event.preventDefault(); onPaneMenu?.(event.clientX, event.clientY); }, [onPaneMenu]);
