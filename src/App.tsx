@@ -90,9 +90,7 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
   const connection = useMemo(() => (connectFromId && connectWithId && people.has(connectWithId) ? relationship(people, connectFromId, connectWithId, unionKindOf) : null), [people, connectFromId, connectWithId, unionKindOf]);
   // With both sides of "Powiązanie" chosen, only the chain of people linking them is drawn.
   const visible = useMemo(() => (connection ? restrictTo(people, new Set(connection.path)) : rootId && familyView ? restrictTo(people, familyMembers(people, rootId, familyView)) : activeTab.kind === 'connection' ? restrictTo(people, new Set([connectFromId, connectWithId].filter((id): id is string => Boolean(id)))) : people), [connection, people, rootId, familyView, activeTab.kind, connectFromId, connectWithId]);
-  // Only a family view has siblings for a couple joining two families to stand with; in a pedigree such a couple belongs between both lines.
-  const layoutFocusId = familyView?.mode === 'family' ? rootId ?? undefined : undefined;
-  const layout = useMemo(() => computeLayout(visible, layoutFocusId), [visible, layoutFocusId]);
+  const layout = useMemo(() => computeLayout(visible, rootId ?? undefined), [visible, rootId]);
   const stats = useMemo(() => computeStats(people, generationDepth(people)), [people]);
   // A new person, mode or range reframes the tree.
   const viewKey = activeTab.kind === 'connection' ? `${activeTab.id}:${connectFromId}:${connectWithId}` : `${activeTab.id}:${rootId}:${familyView?.mode}`;
