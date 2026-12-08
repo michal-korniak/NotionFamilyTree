@@ -77,9 +77,12 @@ function load(): ViewPrefs {
   }
 }
 
-function currentView(prefs: ViewPrefs): FamilyView {
+// Going to another person starts from their closest family without their spouse's, whatever the previous tree showed; only the number of generations
+// for the ancestor and descendant modes carries over.
+function personView(prefs: ViewPrefs): FamilyView {
   const active = prefs.tabs.find((t) => t.id === prefs.activeTabId);
-  return active?.kind === 'family' ? active.view : defaultView();
+  const fresh = defaultView();
+  return active?.kind === 'family' ? { ...fresh, generations: active.view.generations } : fresh;
 }
 
 export function useViewPrefs() {
@@ -109,26 +112,26 @@ export function useViewPrefs() {
     return { ...p, tabs, activeTabId: closing.has(p.activeTabId) ? (tabs.some((t) => t.id === fallbackId) ? fallbackId : HOME_TAB_ID) : p.activeTabId };
   }), []);
 
-  // Opens (or switches to) a tab with this person's family, shown as widely as the current tab; my own family is always the "Moje drzewo" tab.
+  // Opens (or switches to) a tab with this person's family; my own family is always the "Moje drzewo" tab.
   const openFamilyTab = useCallback((personId: string) => setPrefs((p) => {
     if (personId === p.meId) return { ...p, activeTabId: HOME_TAB_ID };
     const existing = p.tabs.find((t) => t.kind === 'family' && t.rootId === personId);
     if (existing) return { ...p, activeTabId: existing.id };
-    const tab: ViewTab = { id: newTabId(), kind: 'family', rootId: personId, view: currentView(p) };
+    const tab: ViewTab = { id: newTabId(), kind: 'family', rootId: personId, view: personView(p) };
     return { ...p, tabs: [...p.tabs, tab], activeTabId: tab.id };
   }), []);
 
-  // Moving to a relative changes the person in the current tab and keeps how much of the family it shows; "Moje drzewo" and connection tabs keep their content and a tab opens instead.
+  // Moving to a relative changes the person in the current tab; "Moje drzewo" and connection tabs keep their content and a tab opens instead.
   const navigateTo = useCallback((personId: string) => setPrefs((p) => {
     const current = p.tabs.find((t) => t.id === p.activeTabId);
     if (personId === p.meId) return { ...p, activeTabId: HOME_TAB_ID };
     const duplicate = p.tabs.find((t) => t.kind === 'family' && t.rootId === personId);
     if (duplicate) return { ...p, activeTabId: duplicate.id };
     if (!current || current.id === HOME_TAB_ID || current.kind !== 'family') {
-      const tab: ViewTab = { id: newTabId(), kind: 'family', rootId: personId, view: currentView(p) };
+      const tab: ViewTab = { id: newTabId(), kind: 'family', rootId: personId, view: personView(p) };
       return { ...p, tabs: [...p.tabs, tab], activeTabId: tab.id };
     }
-    return { ...p, tabs: p.tabs.map((t) => (t.id === current.id ? { ...current, rootId: personId } : t)) };
+    return { ...p, tabs: p.tabs.map((t) => (t.id === current.id ? { ...current, rootId: personId, view: personView(p) } : t)) };
   }), []);
 
   // Going back to a tree seen before: its tab, showing the person it showed then.
