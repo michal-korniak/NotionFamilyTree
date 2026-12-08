@@ -2,7 +2,7 @@ import type { PeopleById, Person } from '../types/person';
 
 export type ViewMode = 'family' | 'ancestors' | 'descendants';
 
-// What a family tab shows: the family around the person (range 1 Najbliżsi … 3 Szeroka rodzina, optionally with the spouse's family), or only the
+// What a family tab shows: the family around the person (range 1 Najbliżsi … 3 Dalsza rodzina, optionally with the spouse's family), or only the
 // direct line up or down a number of generations.
 export interface FamilyView {
   mode: ViewMode;
@@ -33,12 +33,13 @@ function directLine(people: PeopleById, rootId: string, generations: number, ste
   return found;
 }
 
-// A blood relative is reached by going up `up` generations to a common ancestor and then down `down`; a path that goes down and then up again
-// (to a child's other parent and their family) is not kinship. Each range allows the pairs below.
-const RANGE_RULES: Record<number, { maxUp: number; maxDown: number; maxSum: number }> = {
-  1: { maxUp: 1, maxDown: 1, maxSum: 2 },
-  2: { maxUp: 2, maxDown: 2, maxSum: 3 },
-  3: { maxUp: 3, maxDown: 3, maxSum: 4 },
+// A blood relative is reached by going up to a common ancestor and then down; a path that goes down and then up again (to a child's other parent
+// and their family) is not kinship. For each range, how many generations down are shown from the ancestors 0, 1, 2… generations up: range 3
+// reaches cousins' children (2 up, 3 down) but not parents' cousins (3 up, 2 down).
+const RANGE_RULES: Record<number, number[]> = {
+  1: [1, 1],
+  2: [2, 2, 1],
+  3: [3, 3, 3, 1],
 };
 
 function bloodRelatives(people: PeopleById, startId: string, range: number): Set<string> {
@@ -46,9 +47,9 @@ function bloodRelatives(people: PeopleById, startId: string, range: number): Set
   const found = new Set<string>([startId]);
   if (!rule) return found;
   let ancestors = [startId];
-  for (let up = 0; up <= rule.maxUp && ancestors.length; up++) {
+  for (let up = 0; up < rule.length && ancestors.length; up++) {
     let line = ancestors;
-    for (let down = 0; down <= Math.min(rule.maxDown, rule.maxSum - up) && line.length; down++) {
+    for (let down = 0; down <= rule[up]! && line.length; down++) {
       if (down > 0) line.forEach((id) => found.add(id));
       line = [...new Set(line.flatMap((id) => people.get(id)!.children))].filter((id) => people.has(id));
     }

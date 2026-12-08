@@ -21,7 +21,7 @@ function firstName(person: Person): string {
 
 // Tells apart people with the same name: when they lived and who their parents are.
 function personHint(person: Person, people: PeopleById): string {
-  const parents = person.parents.map((id) => people.get(id)).filter((parent): parent is Person => parent !== undefined && !isUnknownPerson(parent)).map(firstName).filter(Boolean);
+  const parents = person.parents.map((id) => people.get(id)).filter((parent): parent is Person => parent !== undefined && !isUnknownPerson(parent)).map(firstName).filter((name) => /\p{L}/u.test(name));
   return [formatLifeYears(person), parents.length ? `rodzice: ${parents.join(' i ')}` : ''].filter(Boolean).join(' · ');
 }
 

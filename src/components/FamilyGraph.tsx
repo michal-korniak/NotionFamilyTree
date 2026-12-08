@@ -32,6 +32,8 @@ interface FamilyGraphProps {
   onPaneMenu?: (x: number, y: number) => void;
   // Centers on the person whose tree is shown; offered in the zoom controls in place of fitting the whole tree.
   onCenter?: () => void;
+  // The person whose tree is shown: when the whole tree does not fit on screen, framing centers on them rather than on the middle of the tree.
+  centerId?: string;
   // The person panel covers the right of the canvas while open, so focusing centers within what is left of it.
   drawerOpen?: boolean;
   centerLabel?: string;
@@ -109,7 +111,7 @@ function highlightFor(id: string, selectedId: string | null, relations: Map<stri
   return relations.get(id) ?? 'dimmed';
 }
 
-function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu, onCenter, centerLabel, drawerOpen }: FamilyGraphProps) {
+function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu, onCenter, centerLabel, drawerOpen, centerId }: FamilyGraphProps) {
   const { setCenter, fitView, setViewport, getViewport, screenToFlowPosition } = useReactFlow();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewportPinnedRef = useRef(false);
@@ -133,37 +135,46 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, conte
     void setCenter(position.x + NODE_WIDTH / 2 + drawerOffset, position.y + NODE_HEIGHT / 2, { zoom: FOCUS_ZOOM, duration: 600 });
   }, [focusRequest, layout, setCenter, drawerOpen]);
 
-  // Keep the whole tree in view when the window resizes, until the user pans/zooms or focuses someone; "fit view" in the controls re-enables it.
+
+  const frameTargetRef = useRef({ layout, centerId });
+  frameTargetRef.current = { layout, centerId };
+  const frame = useCallback(() => {
+    const { layout: current, centerId: rootId } = frameTargetRef.current;
+    const container = containerRef.current;
+    const root = rootId ? current.positions.get(rootId) : undefined;
+    const points = [...current.positions.values()];
+    if (container && root && points.length) {
+      const width = Math.max(...points.map((p) => p.x)) - Math.min(...points.map((p) => p.x)) + NODE_WIDTH;
+      const height = Math.max(...points.map((p) => p.y)) - Math.min(...points.map((p) => p.y)) + NODE_HEIGHT;
+      const fitZoom = Math.min(container.clientWidth / (width * (1 + 2 * FIT_VIEW_OPTIONS.padding)), container.clientHeight / (height * (1 + 2 * FIT_VIEW_OPTIONS.padding)));
+      if (fitZoom < FIT_VIEW_OPTIONS.minZoom) { void setCenter(root.x + NODE_WIDTH / 2, root.y + NODE_HEIGHT / 2, { zoom: FIT_VIEW_OPTIONS.minZoom, duration: FIT_VIEW_OPTIONS.duration }); return; }
+    }
+    void fitView(FIT_VIEW_OPTIONS);
+  }, [fitView, setCenter]);
+
+  // Keep the tree framed when the window resizes, until the user pans/zooms or focuses someone.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     let timer: number | undefined;
     const observer = new ResizeObserver(() => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => { if (!viewportPinnedRef.current) void fitView(FIT_VIEW_OPTIONS); }, 120);
+      timer = window.setTimeout(() => { if (!viewportPinnedRef.current) frame(); }, 120);
     });
     observer.observe(container);
     return () => { observer.disconnect(); window.clearTimeout(timer); };
-  }, [fitView]);
+  }, [frame]);
 
-  // Switching focus or mode replaces the whole picture, so it is framed again from scratch.
-  const lastViewKey = useRef(viewKey);
+  // Switching focus, mode or range replaces the picture, so it is framed again from scratch even after the user moved the view.
+  const lastViewKey = useRef(`${viewKey}|${contentKey}`);
   useEffect(() => {
-    if (lastViewKey.current === viewKey) return;
-    lastViewKey.current = viewKey;
+    const key = `${viewKey}|${contentKey}`;
+    if (lastViewKey.current === key) return;
+    lastViewKey.current = key;
     viewportPinnedRef.current = false;
-    const timer = window.setTimeout(() => void fitView(FIT_VIEW_OPTIONS), 30);
+    const timer = window.setTimeout(frame, 30);
     return () => window.clearTimeout(timer);
-  }, [viewKey, fitView]);
-
-  const lastContentKey = useRef(contentKey);
-  useEffect(() => {
-    if (lastContentKey.current === contentKey) return;
-    lastContentKey.current = contentKey;
-    if (viewportPinnedRef.current) return;
-    const timer = window.setTimeout(() => void fitView(FIT_VIEW_OPTIONS), 30);
-    return () => window.clearTimeout(timer);
-  }, [contentKey, fitView]);
+  }, [viewKey, contentKey, frame]);
 
   const handleMoveStart = useCallback((event: MouseEvent | TouchEvent | null) => { if (event) viewportPinnedRef.current = true; }, []);
 
@@ -195,7 +206,7 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, conte
 
   return (
     <div ref={containerRef} className="size-full">
-      <ReactFlow<PersonFlowNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode={theme} onNodeClick={handleNodeClick} onNodeDoubleClick={handleNodeDoubleClick} onNodeContextMenu={handleNodeContextMenu} onPaneContextMenu={handlePaneContextMenu} zoomOnDoubleClick={false} onPaneClick={handlePaneClick} onMoveStart={handleMoveStart} ariaLabelConfig={POLISH_ARIA_LABELS} nodesDraggable={false} nodesConnectable={false} edgesFocusable={false} minZoom={0.1} maxZoom={MAX_ZOOM} fitView fitViewOptions={FIT_VIEW_OPTIONS}>
+      <ReactFlow<PersonFlowNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode={theme} onNodeClick={handleNodeClick} onNodeDoubleClick={handleNodeDoubleClick} onNodeContextMenu={handleNodeContextMenu} onPaneContextMenu={handlePaneContextMenu} zoomOnDoubleClick={false} onPaneClick={handlePaneClick} onMoveStart={handleMoveStart} ariaLabelConfig={POLISH_ARIA_LABELS} nodesDraggable={false} nodesConnectable={false} edgesFocusable={false} minZoom={0.1} maxZoom={MAX_ZOOM} onInit={frame}>
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} className="text-zinc-300 dark:text-zinc-800" color="currentColor" />
         <Controls showInteractive={false} showFitView={false} position="bottom-left">
           {onCenter && <ControlButton onClick={onCenter} aria-label={centerLabel} title={centerLabel}><LocateFixed className="fill-none!" /></ControlButton>}

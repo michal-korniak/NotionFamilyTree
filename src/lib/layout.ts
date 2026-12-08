@@ -123,15 +123,54 @@ function siblingGroups(units: string[][], unitOf: Map<string, number>, people: P
     }
     if (rankOf.size > 1) groups.push({ units: new Set(rankOf.keys()), rankOf });
   });
+  // A couple who are both someone's children joins two families and stands where they meet, and so do the parents it descends from: ordering
+  // either by birth among their siblings pulls the link into the middle of one family, far from the other. They keep the place crossing
+  // reduction gave them; only their siblings are ordered by birth around them.
+  const anchored = new Set<string>();
+  units.forEach((_, unit) => {
+    const parents = parentUnitsOf(unit, units, unitOf, people);
+    if (parents.length < 2) return;
+    anchored.add(String(unit));
+    parents.forEach((parent) => anchored.add(String(parent)));
+  });
+  for (const group of groups) for (const unit of anchored) group.units.delete(unit);
   return groups;
 }
 
-type OrderGraph = { nodes(): string[]; node(v: string): { rank?: number; order?: number }; predecessors(v: string): string[] | undefined | void };
+function parentUnitsOf(unit: number, units: string[][], unitOf: Map<string, number>, people: PeopleById): number[] {
+  return [...new Set(units[unit]!.flatMap((id) => people.get(id)!.parents).map((id) => unitOf.get(id)).filter((u): u is number => u !== undefined && u !== unit))];
+}
+
+// Two families joined by a marriage usually cannot both stand next to the couple: each parent couple sits among its own siblings and in-laws.
+// The couple then stands with the family of whichever partner is closer to the person the tree is about, at the edge facing the other family,
+// instead of halfway between, where it would be among strangers and away from both sets of siblings.
+function homeFamilies(units: string[][], unitOf: Map<string, number>, people: PeopleById, focusId: string | undefined): Map<string, string> {
+  const home = new Map<string, string>();
+  if (!focusId || !people.has(focusId)) return home;
+  const distance = new Map<string, number>([[focusId, 0]]);
+  const queue = [focusId];
+  while (queue.length) {
+    const current = queue.shift()!;
+    const person = people.get(current)!;
+    for (const next of [...person.parents, ...person.children, ...person.spouses]) if (people.has(next) && !distance.has(next)) { distance.set(next, distance.get(current)! + 1); queue.push(next); }
+  }
+  const unitDistance = (unit: number) => Math.min(...units[unit]!.map((id) => distance.get(id) ?? Number.POSITIVE_INFINITY));
+  units.forEach((_, unit) => {
+    const parents = parentUnitsOf(unit, units, unitOf, people).sort((a, b) => unitDistance(a) - unitDistance(b));
+    if (parents.length > 1 && unitDistance(parents[0]!) < unitDistance(parents[1]!)) home.set(String(unit), String(parents[0]));
+  });
+  return home;
+}
+
+type OrderGraph = { nodes(): string[]; node(v: string): { rank?: number; order?: number; dummy?: string }; predecessors(v: string): string[] | undefined | void };
 
 // Dagre only treats ordering constraints as hints, so siblings are put oldest-to-youngest after its crossing reduction:
 // row by row, each sibling group is permuted within the slots it already occupies, and the row below is re-sorted under the new
 // order (by the average position of each block's parents) so children follow their parents and lines do not cross.
-function enforceSiblingOrder(graph: OrderGraph, groups: SiblingGroup[]) {
+// Parents are found through the placeholder nodes dagre puts on lines that skip a row: the placeholders' own positions tie a child of one family
+// with a couple who are children of two, which left an in-law's sibling among the other family's children.
+function enforceSiblingOrder(graph: OrderGraph, groups: SiblingGroup[], homeOf: Map<string, string>): string[][] {
+  const realParent = (v: string): string => { let current = v; while (graph.node(current).dummy) { const above = graph.predecessors(current) || []; if (!above.length) break; current = above[0]!; } return current; };
   const rows: string[][] = [];
   for (const v of graph.nodes()) {
     const label = graph.node(v);
@@ -144,8 +183,12 @@ function enforceSiblingOrder(graph: OrderGraph, groups: SiblingGroup[]) {
     if (rank > 0) {
       const barycenter = new Map<string, number>();
       for (const v of row) {
-        const parents = (graph.predecessors(v) || []).map((p) => graph.node(p).order!);
-        if (parents.length) barycenter.set(v, parents.reduce((a, b) => a + b, 0) / parents.length);
+        const parentIds = (graph.predecessors(v) || []).map(realParent);
+        const parents = parentIds.map((p) => graph.node(p).order!);
+        if (!parents.length) continue;
+        const average = parents.reduce((a, b) => a + b, 0) / parents.length;
+        const home = homeOf.get(v);
+        barycenter.set(v, home && parentIds.includes(home) ? graph.node(home).order! + (average > graph.node(home).order! ? 0.49 : -0.49) : average);
       }
       const movable = row.filter((v) => barycenter.has(v));
       const sorted = [...movable].sort((a, b) => barycenter.get(a)! - barycenter.get(b)! || graph.node(a).order! - graph.node(b).order!);
@@ -160,9 +203,46 @@ function enforceSiblingOrder(graph: OrderGraph, groups: SiblingGroup[]) {
     }
     row.forEach((v, i) => { graph.node(v).order = i; });
   });
+  return rows.filter(Boolean).map((row) => row.filter((v) => !graph.node(v).dummy)).filter((row) => row.length);
 }
 
-function layoutComponent(component: string[], people: PeopleById): ComponentLayout {
+// Dagre's own x placement keeps lines straight through its placeholder nodes, which spreads a family's children far apart whenever one of them
+// marries into a family drawn elsewhere. Instead each row keeps the order chosen above, and every block is put as close as that order allows to
+// the middle of the blocks it is linked to: sweeping down towards parents, up towards children, and finally towards both. A row is solved exactly
+// as a weighted isotonic regression (pool adjacent violators) on positions shifted by the minimum spacing.
+function placeRows(rows: string[][], widthOf: (v: string) => number, above: Map<string, string[]>, below: Map<string, string[]>): Map<string, number> {
+  const x = new Map<string, number>();
+  for (const row of rows) { let left = 0; for (const v of row) { x.set(v, left + widthOf(v) / 2); left += widthOf(v) + UNIT_GAP; } }
+  const place = (row: string[], linked: (v: string) => string[]) => {
+    const offsets: number[] = [];
+    row.forEach((v, i) => offsets.push(i ? offsets[i - 1]! + (widthOf(row[i - 1]!) + widthOf(v)) / 2 + UNIT_GAP : 0));
+    const blocks: { value: number; weight: number; count: number }[] = [];
+    row.forEach((v, i) => {
+      const ids = linked(v);
+      const target = ids.length ? ids.reduce((sum, id) => sum + x.get(id)!, 0) / ids.length : x.get(v)!;
+      blocks.push({ value: target - offsets[i]!, weight: ids.length || 1, count: 1 });
+      while (blocks.length > 1 && blocks[blocks.length - 2]!.value > blocks[blocks.length - 1]!.value) {
+        const last = blocks.pop()!;
+        const prev = blocks[blocks.length - 1]!;
+        prev.value = (prev.value * prev.weight + last.value * last.weight) / (prev.weight + last.weight);
+        prev.weight += last.weight;
+        prev.count += last.count;
+      }
+    });
+    let i = 0;
+    for (const block of blocks) for (let k = 0; k < block.count; k++, i++) x.set(row[i]!, block.value + offsets[i]!);
+  };
+  const parentsOf = (v: string) => above.get(v) ?? [];
+  const childrenOf = (v: string) => below.get(v) ?? [];
+  for (let sweep = 0; sweep < 3; sweep++) {
+    for (const row of rows) place(row, parentsOf);
+    for (const row of [...rows].reverse()) place(row, childrenOf);
+  }
+  for (const row of rows) place(row, (v) => [...parentsOf(v), ...childrenOf(v)]);
+  return x;
+}
+
+function layoutComponent(component: string[], people: PeopleById, focusId: string | undefined): ComponentLayout {
   const units = buildUnits(component, people);
   const unitOf = new Map<string, number>();
   units.forEach((members, index) => members.forEach((id) => unitOf.set(id, index)));
@@ -179,12 +259,22 @@ function layoutComponent(component: string[], people: PeopleById): ComponentLayo
     }
   });
   const groups = siblingGroups(units, unitOf, people);
-  dagreLayout(graph, { customOrder: (layered, order) => { order(layered); enforceSiblingOrder(layered as unknown as OrderGraph, groups); } });
+  const homeOf = homeFamilies(units, unitOf, people, focusId);
+  let rows: string[][] = [];
+  dagreLayout(graph, { customOrder: (layered, order) => { order(layered); rows = enforceSiblingOrder(layered as unknown as OrderGraph, groups, homeOf); } });
+  const above = new Map<string, string[]>();
+  const below = new Map<string, string[]>();
+  for (const edge of graph.edges()) {
+    if (homeOf.has(edge.w) && homeOf.get(edge.w) !== edge.v) continue;
+    (above.get(edge.w) ?? above.set(edge.w, []).get(edge.w)!).push(edge.v);
+    (below.get(edge.v) ?? below.set(edge.v, []).get(edge.v)!).push(edge.w);
+  }
+  const centerX = placeRows(rows, (v) => unitWidth(units[Number(v)]!.length), above, below);
 
   const positions = new Map<string, Point>();
   units.forEach((members, index) => {
     const node = graph.node(String(index)) as { x: number; y: number };
-    const left = node.x - unitWidth(members.length) / 2;
+    const left = (centerX.get(String(index)) ?? node.x) - unitWidth(members.length) / 2;
     members.forEach((id, i) => positions.set(id, { x: left + i * (NODE_WIDTH + SPOUSE_GAP), y: node.y - NODE_HEIGHT / 2 }));
   });
   sideSpousesTowardTheirParents(units, positions, people);
@@ -242,8 +332,8 @@ function packComponents(layouts: ComponentLayout[]): { offsets: Point[]; generat
   return { offsets, generationCount: Math.max(0, ...layouts.map((l) => l.depth)) };
 }
 
-export function computeLayout(people: PeopleById): TreeLayout {
-  const layouts = findComponents(people).map((component) => layoutComponent(component, people));
+export function computeLayout(people: PeopleById, focusId?: string): TreeLayout {
+  const layouts = findComponents(people).map((component) => layoutComponent(component, people, focusId));
   const { offsets, generationCount } = packComponents(layouts);
   const positions = new Map<string, Point>();
   const generations = new Map<string, number>();

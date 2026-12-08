@@ -22,12 +22,12 @@ const modes: { mode: ViewMode; label: string }[] = [
   { mode: 'descendants', label: 'Potomkowie' },
 ];
 
-const rangeNames: Record<number, string> = { 1: 'Najbliżsi', 2: 'Bliska rodzina', 3: 'Szeroka rodzina' };
+const rangeNames: Record<number, string> = { 1: 'Najbliżsi', 2: 'Bliska rodzina', 3: 'Dalsza rodzina' };
 
 const rangeDescriptions: Record<number, string> = {
   1: 'rodzice, rodzeństwo, małżonek, dzieci',
   2: '+ dziadkowie, wnuki, wujostwo, bratankowie i siostrzeńcy',
-  3: '+ kuzynostwo, pradziadkowie, prawnuki, rodzeństwo dziadków',
+  3: '+ kuzynostwo i ich dzieci, pradziadkowie, prawnuki, rodzeństwo dziadków',
 };
 
 const ancestorNames = ['Rodzice', 'Dziadkowie', 'Pradziadkowie'];
