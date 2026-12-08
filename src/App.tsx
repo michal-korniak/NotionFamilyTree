@@ -20,7 +20,7 @@ import { EmptyTree } from './components/EmptyTree';
 import { ViewControls } from './components/ViewControls';
 import { HOME_TAB_ID, useViewPrefs, type ViewTab } from './hooks/useViewPrefs';
 import { TabBar, type TabInfo } from './components/TabBar';
-import { defaultRoot, familyMembers, isPhoneLayout, restrictTo } from './lib/familyView';
+import { defaultRoot, familyMembers, isPhoneLayout, restrictTo, type FamilyView } from './lib/familyView';
 import { generationDepth } from './lib/stats';
 import { NotionPushDialog } from './components/NotionPushDialog';
 import { NotionExportDialog } from './components/NotionExportDialog';
@@ -71,7 +71,7 @@ function useUndoShortcuts(undo: () => void, redo: () => void) {
 function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
   const { tree, warnings, dirty, canUndo, canRedo, commit, undo, redo, reset, dismissWarnings, setNotionLink, updateUnion, updateGrave, updatePhoto } = controller;
   const { people } = tree;
-  const { prefs: view, activeTab, setMe, activateTab, closeTab, closeTabs, openFamilyTab, navigateTo, openConnectionTab, changeDegree } = useViewPrefs();
+  const { prefs: view, activeTab, setMe, activateTab, closeTab, closeTabs, openFamilyTab, navigateTo, openConnectionTab, changeView } = useViewPrefs();
   const meId = view.meId && people.has(view.meId) ? view.meId : null;
   const [changingMe, setChangingMe] = useState(false);
   const familyTab = activeTab.kind === 'family' ? activeTab : null;
@@ -79,15 +79,18 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
   // In a connection tab the left side of "Powiązanie: A ↔ B" is me unless another person was picked.
   const connectFromId = activeTab.kind === 'connection' ? (activeTab.fromId && people.has(activeTab.fromId) ? activeTab.fromId : meId) : meId;
   const connectWithId = activeTab.kind === 'connection' && activeTab.toId && people.has(activeTab.toId) ? activeTab.toId : null;
-  const degrees = familyTab?.degrees;
+  const familyView = familyTab?.view;
   const notionLink = tree.notion;
   const unionKindOf = useCallback((a: string, b: string) => tree.unions[unionKey(a, b)]?.kind, [tree.unions]);
   const connection = useMemo(() => (connectFromId && connectWithId && people.has(connectWithId) ? relationship(people, connectFromId, connectWithId, unionKindOf) : null), [people, connectFromId, connectWithId, unionKindOf]);
   // With both sides of "Powiązanie" chosen, only the chain of people linking them is drawn.
-  const visible = useMemo(() => (connection ? restrictTo(people, new Set(connection.path)) : rootId && degrees ? restrictTo(people, familyMembers(people, rootId, degrees)) : activeTab.kind === 'connection' ? restrictTo(people, new Set([connectFromId, connectWithId].filter((id): id is string => Boolean(id)))) : people), [connection, people, rootId, degrees, activeTab.kind, connectFromId, connectWithId]);
+  const visible = useMemo(() => (connection ? restrictTo(people, new Set(connection.path)) : rootId && familyView ? restrictTo(people, familyMembers(people, rootId, familyView)) : activeTab.kind === 'connection' ? restrictTo(people, new Set([connectFromId, connectWithId].filter((id): id is string => Boolean(id)))) : people), [connection, people, rootId, familyView, activeTab.kind, connectFromId, connectWithId]);
   const layout = useMemo(() => computeLayout(visible), [visible]);
   const stats = useMemo(() => computeStats(people, generationDepth(people)), [people]);
-  const viewKey = activeTab.kind === 'connection' ? `${activeTab.id}:${connectFromId}:${connectWithId}` : `${activeTab.id}:${rootId}:${Object.values(degrees ?? {}).join(':')}`;
+  // A new person or mode reframes the tree; a wider or narrower range only does so while the user has not moved the view themselves.
+  const viewKey = activeTab.kind === 'connection' ? `${activeTab.id}:${connectFromId}:${connectWithId}` : `${activeTab.id}:${rootId}:${familyView?.mode}`;
+  const contentKey = familyView ? `${familyView.range}:${familyView.generations}:${familyView.spouseFamily}` : '';
+  const countFor = useCallback((view: FamilyView) => (rootId ? familyMembers(people, rootId, view).size : 0), [people, rootId]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -340,8 +343,8 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
       <TopBar people={people} stats={stats} sourceName={tree.sourceName} theme={theme} canUndo={canUndo} canRedo={canRedo} notionPending={notionPending} notionConflicts={notionConflicts} refreshing={refreshing} onRefresh={() => (notionPending ? setRefreshConfirmOpen(true) : void refreshFromNotion())} onOpenNotion={openNotionDialog} onConnectNotion={() => setNotionExportOpen(true)} onGoHome={goHome} onChangeMe={() => setChangingMe(true)} onToggleTheme={onToggleTheme} onSelect={selectAndFocus} onAddPerson={addPerson} onUndo={undo} onRedo={redo} onReset={handleReset} onExportGedcom={exportGedcom} onShowCemeteries={() => setCemeteriesOpen(true)} />
       <TabBar tabs={tabInfos} activeId={activeTab.id} onActivate={(id) => { activateTab(id); close(); }} onClose={closeTab} onMenu={(id, x, y) => setTabMenu({ id, x, y })} />
       <main className="relative flex-1 overflow-hidden">
-        <FamilyGraph people={visible} layout={layout} selectedId={activeSelectedId && visible.has(activeSelectedId) ? activeSelectedId : null} focusRequest={focusRequest} theme={theme} viewKey={viewKey} unionKindOf={unionKindOf} onSelect={select} onOpenFamily={selectAndFocus} onNodeMenu={(personId, x, y) => { if (isPhoneLayout()) return; select(personId); setMenu({ x, y, personId }); }} onPaneMenu={(x, y) => { if (!isPhoneLayout()) setMenu({ x, y, personId: null }); }} />
-        {people.size > 0 && <ViewControls connection={connection && connectWithId && connectFromId ? { fromName: connectFromId === meId ? 'Ja' : displayName(people.get(connectFromId)!), fromIsMe: connectFromId === meId, name: displayName(people.get(connectWithId)!), description: describeRelationship(connection) } : undefined} degrees={degrees} isMine={activeTab.id === HOME_TAB_ID} rootName={rootId && people.has(rootId) ? displayName(people.get(rootId)!) : undefined} shownCount={visible.size} totalCount={people.size} onDegreeChange={changeDegree} onCenterRoot={rootId ? () => focus(rootId) : undefined} />}
+        <FamilyGraph people={visible} layout={layout} selectedId={activeSelectedId && visible.has(activeSelectedId) ? activeSelectedId : null} focusRequest={focusRequest} theme={theme} viewKey={viewKey} contentKey={contentKey} unionKindOf={unionKindOf} onSelect={select} onOpenFamily={selectAndFocus} onNodeMenu={(personId, x, y) => { if (isPhoneLayout()) return; select(personId); setMenu({ x, y, personId }); }} onPaneMenu={(x, y) => { if (!isPhoneLayout()) setMenu({ x, y, personId: null }); }} />
+        {people.size > 0 && <ViewControls connection={connection && connectWithId && connectFromId ? { fromName: connectFromId === meId ? 'Ja' : displayName(people.get(connectFromId)!), fromIsMe: connectFromId === meId, name: displayName(people.get(connectWithId)!), description: describeRelationship(connection) } : undefined} view={familyView} countFor={countFor} isMine={activeTab.id === HOME_TAB_ID} rootName={rootId && people.has(rootId) ? displayName(people.get(rootId)!) : undefined} shownCount={visible.size} totalCount={people.size} onViewChange={changeView} onCenterRoot={rootId ? () => focus(rootId) : undefined} />}
         {people.size === 0 && <EmptyTree onAddPerson={addPerson} />}
         <WarningBanner warnings={warnings} onDismiss={dismissWarnings} />
         <PersonDrawer isNew={drawerId !== null && drawerId === newPersonId} onConnectWith={setConnectionFromId} notionPageId={tree.notion ? (drawerId && tree.notion.pageIds[drawerId]) || null : undefined} relationToMe={drawerId && meId && drawerId !== meId ? describeToMeOrNull(relationship(people, meId, drawerId, unionKindOf)) : undefined} onShowConnection={meId ? (id) => { if (id === meId) return; openConnectionTab(null, id); if (isPhoneLayout()) close(); } : undefined} person={drawerPerson} open={activeSelectedId !== null} editing={editingId !== null && editingId === drawerId} people={people} graves={tree.graves} gravesEnabled={gravesEnabled} describeUnion={describeSpouseUnion} unions={unionAccess} actions={actions} onSelect={selectAndFocus} onFocus={focus} onShowFamily={(id) => { openFamily(id); if (isPhoneLayout()) close(); }} onClose={close} />

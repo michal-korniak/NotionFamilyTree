@@ -22,6 +22,7 @@ interface FamilyGraphProps {
   focusRequest: FocusRequest | null;
   theme: Theme;
   viewKey: string;
+  contentKey?: string;
   unionKindOf?: (a: string, b: string) => string | undefined;
   onSelect: (id: string | null) => void;
   onOpenFamily?: (id: string) => void;
@@ -96,7 +97,7 @@ function highlightFor(id: string, selectedId: string | null, relations: Map<stri
   return relations.get(id) ?? 'dimmed';
 }
 
-function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu }: FamilyGraphProps) {
+function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu }: FamilyGraphProps) {
   const { setCenter, fitView } = useReactFlow();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewportPinnedRef = useRef(false);
@@ -143,6 +144,15 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, union
     const timer = window.setTimeout(() => void fitView(FIT_VIEW_OPTIONS), 30);
     return () => window.clearTimeout(timer);
   }, [viewKey, fitView]);
+
+  const lastContentKey = useRef(contentKey);
+  useEffect(() => {
+    if (lastContentKey.current === contentKey) return;
+    lastContentKey.current = contentKey;
+    if (viewportPinnedRef.current) return;
+    const timer = window.setTimeout(() => void fitView(FIT_VIEW_OPTIONS), 30);
+    return () => window.clearTimeout(timer);
+  }, [contentKey, fitView]);
 
   const handleMoveStart = useCallback((event: MouseEvent | TouchEvent | null) => { if (event) viewportPinnedRef.current = true; }, []);
   const handleFitView = useCallback(() => { viewportPinnedRef.current = false; }, []);

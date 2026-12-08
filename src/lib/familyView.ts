@@ -1,30 +1,28 @@
 import type { PeopleById, Person } from '../types/person';
 
-export interface DegreeRange {
-  min: number;
-  max: number;
-  initial: number;
-  // A phone screen fits far fewer cards, so a new tab starts with the closest family only.
-  phoneInitial: number;
+export type ViewMode = 'family' | 'ancestors' | 'descendants';
+
+// What a family tab shows: the family around the person (range 1 Najbliżsi … 4 Cała rodzina, optionally with the spouse's family), or only the
+// direct line up or down a number of generations.
+export interface FamilyView {
+  mode: ViewMode;
+  range: number;
+  generations: number;
+  spouseFamily: boolean;
 }
 
-export const DEGREE_RANGES = {
-  ancestors: { min: 0, max: 8, initial: 2, phoneInitial: 1 },
-  descendants: { min: 0, max: 8, initial: 2, phoneInitial: 1 },
-  kinship: { min: 0, max: 6, initial: 2, phoneInitial: 1 },
-  affinity: { min: 0, max: 6, initial: 1, phoneInitial: 0 },
-} satisfies Record<string, DegreeRange>;
+export const RANGE_LIMITS = { min: 1, max: 4 };
+export const GENERATION_LIMITS = { min: 1, max: 8 };
 
 // Matches Tailwind's sm breakpoint, below which the app uses its phone layout.
 export function isPhoneLayout(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
 }
 
-export function initialDegree(range: DegreeRange): number {
-  return isPhoneLayout() ? range.phoneInitial : range.initial;
+// A phone screen fits far fewer cards, so a new tab starts with the closest family only.
+export function defaultView(): FamilyView {
+  return isPhoneLayout() ? { mode: 'family', range: 1, generations: 2, spouseFamily: true } : { mode: 'family', range: 2, generations: 3, spouseFamily: true };
 }
-
-export type FamilyDegrees = Record<keyof typeof DEGREE_RANGES, number>;
 
 function directLine(people: PeopleById, rootId: string, generations: number, step: (person: Person) => string[]): string[] {
   const found: string[] = [];
@@ -36,37 +34,57 @@ function directLine(people: PeopleById, rootId: string, generations: number, ste
   return found;
 }
 
-// Shortest path over parent–child links, which is how Polish civil law counts degrees: the number of births linking two people
-// (parent/child 1, grandparent/sibling 2, uncle/niece 3, first cousin 4).
-function relativesWithin(people: PeopleById, starts: string[], degree: number): Set<string> {
-  const distance = new Map<string, number>(starts.map((id) => [id, 0]));
-  const queue = [...starts];
+// A blood relative is reached by going up `up` generations to a common ancestor and then down `down`; a path that goes down and then up again
+// (to a child's other parent and their family) is not kinship. Each range allows the pairs below; range 4 is handled separately.
+const RANGE_RULES: Record<number, { maxUp: number; maxDown: number; maxSum: number }> = {
+  1: { maxUp: 1, maxDown: 1, maxSum: 2 },
+  2: { maxUp: 2, maxDown: 2, maxSum: 3 },
+  3: { maxUp: 3, maxDown: 3, maxSum: 4 },
+};
+
+function bloodRelatives(people: PeopleById, startId: string, range: number): Set<string> {
+  const rule = RANGE_RULES[range];
+  const found = new Set<string>([startId]);
+  if (!rule) return found;
+  let ancestors = [startId];
+  for (let up = 0; up <= rule.maxUp && ancestors.length; up++) {
+    let line = ancestors;
+    for (let down = 0; down <= Math.min(rule.maxDown, rule.maxSum - up) && line.length; down++) {
+      if (down > 0) line.forEach((id) => found.add(id));
+      line = [...new Set(line.flatMap((id) => people.get(id)!.children))].filter((id) => people.has(id));
+    }
+    ancestors.forEach((id) => found.add(id));
+    ancestors = [...new Set(ancestors.flatMap((id) => people.get(id)!.parents))].filter((id) => people.has(id));
+  }
+  return found;
+}
+
+function connectedTo(people: PeopleById, rootId: string): Set<string> {
+  const found = new Set<string>([rootId]);
+  const queue = [rootId];
   while (queue.length) {
-    const id = queue.shift()!;
-    const d = distance.get(id)!;
-    if (d >= degree) continue;
-    const person = people.get(id)!;
-    for (const next of [...person.parents, ...person.children]) {
-      if (!people.has(next) || distance.has(next)) continue;
-      distance.set(next, d + 1);
+    const person = people.get(queue.pop()!)!;
+    for (const next of [...person.parents, ...person.children, ...person.spouses]) {
+      if (!people.has(next) || found.has(next)) continue;
+      found.add(next);
       queue.push(next);
     }
   }
-  return new Set(distance.keys());
+  return found;
 }
 
-// Each control adds its own group independently and the view shows their union: the direct line up (przodkowie) and down (potomkowie),
-// all blood relatives within a degree of consanguinity counted from the focused person (pokrewieństwo), and the spouse's relatives within a
-// degree counted from the spouse (powinowactwo). Spouses of everyone shown are added so couples and children's lines stay whole.
-export function familyMembers(people: PeopleById, rootId: string, degrees: FamilyDegrees): Set<string> {
-  const root = people.get(rootId);
-  if (!root) return new Set();
-  const spouses = root.spouses.filter((id) => people.has(id));
-  const blood = relativesWithin(people, [rootId], degrees.kinship);
-  const inLaws = relativesWithin(people, spouses, degrees.affinity);
-  const ancestors = directLine(people, rootId, degrees.ancestors, (p) => p.parents);
-  const descendants = directLine(people, rootId, degrees.descendants, (p) => p.children);
-  const members = new Set([...blood, ...inLaws, ...ancestors, ...descendants]);
+// Spouses of everyone shown are added so couples and children's lines stay whole. The spouse's own family is shown one range narrower than the
+// person's, so at Bliska rodzina it brings the parents-in-law and the spouse's siblings and children, not their grandparents and cousins.
+export function familyMembers(people: PeopleById, rootId: string, view: FamilyView): Set<string> {
+  if (!people.has(rootId)) return new Set();
+  const members = new Set<string>([rootId]);
+  if (view.mode === 'ancestors') directLine(people, rootId, view.generations, (p) => p.parents).forEach((id) => members.add(id));
+  else if (view.mode === 'descendants') directLine(people, rootId, view.generations, (p) => p.children).forEach((id) => members.add(id));
+  else if (view.range >= RANGE_LIMITS.max) return connectedTo(people, rootId);
+  else {
+    bloodRelatives(people, rootId, view.range).forEach((id) => members.add(id));
+    if (view.spouseFamily) for (const spouse of people.get(rootId)!.spouses.filter((id) => people.has(id))) bloodRelatives(people, spouse, view.range - 1).forEach((id) => members.add(id));
+  }
   for (const id of [...members]) people.get(id)!.spouses.forEach((spouse) => { if (people.has(spouse)) members.add(spouse); });
   return members;
 }

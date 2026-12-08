@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { DEGREE_RANGES, initialDegree, type DegreeRange, type FamilyDegrees } from '../lib/familyView';
+import { defaultView, GENERATION_LIMITS, RANGE_LIMITS, type FamilyView, type ViewMode } from '../lib/familyView';
 
 export const HOME_TAB_ID = 'home';
 
 // rootId / fromId null means "me", so those tabs follow whoever is chosen in "Kim jesteś?".
 export type ViewTab =
-  | { id: string; kind: 'family'; rootId: string | null; degrees: FamilyDegrees }
+  | { id: string; kind: 'family'; rootId: string | null; view: FamilyView }
   | { id: string; kind: 'connection'; fromId: string | null; toId: string | null };
 
 export interface ViewPrefs {
@@ -17,13 +17,27 @@ export interface ViewPrefs {
 const STORAGE_KEY = 'nft:view';
 
 // Anything that is not a finite number (missing after an app update, NaN from arithmetic on it) falls back to the default instead of sticking.
-const clamp = (value: unknown, range: DegreeRange) => (typeof value === 'number' && Number.isFinite(value) ? Math.min(range.max, Math.max(range.min, Math.round(value))) : initialDegree(range));
+const clamp = (value: unknown, limits: { min: number; max: number }, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? Math.min(limits.max, Math.max(limits.min, Math.round(value))) : fallback);
 
-const kinds = Object.keys(DEGREE_RANGES) as (keyof FamilyDegrees)[];
+const modes: ViewMode[] = ['family', 'ancestors', 'descendants'];
 
-function loadDegrees(stored: Partial<FamilyDegrees> | undefined): FamilyDegrees {
-  return Object.fromEntries(kinds.map((kind) => [kind, clamp(stored?.[kind], DEGREE_RANGES[kind])])) as FamilyDegrees;
+// Tabs saved before views existed carry the four degree counters; the kinship degree maps onto the nearest range.
+function rangeFromKinship(kinship: unknown): number | undefined {
+  if (typeof kinship !== 'number' || !Number.isFinite(kinship)) return undefined;
+  return kinship <= 1 ? 1 : kinship <= 3 ? 2 : kinship <= 5 ? 3 : 4;
 }
+
+function loadView(stored: Partial<FamilyView> | undefined, legacyDegrees?: Record<string, unknown>): FamilyView {
+  const fallback = defaultView();
+  return {
+    mode: modes.includes(stored?.mode as ViewMode) ? stored!.mode! : 'family',
+    range: clamp(stored?.range ?? rangeFromKinship(legacyDegrees?.kinship), RANGE_LIMITS, fallback.range),
+    generations: clamp(stored?.generations, GENERATION_LIMITS, fallback.generations),
+    spouseFamily: typeof stored?.spouseFamily === 'boolean' ? stored.spouseFamily : fallback.spouseFamily,
+  };
+}
+
+const legacy = (value: unknown) => (value && typeof value === 'object' ? (value as Record<string, unknown>) : undefined);
 
 const asId = (value: unknown) => (typeof value === 'string' && value ? value : null);
 
@@ -37,19 +51,19 @@ function normalizeTab(raw: unknown): ViewTab | null {
   const id = asId(tab.id);
   if (!id) return null;
   if (tab.kind === 'connection') return { id, kind: 'connection', fromId: asId(tab.fromId), toId: asId(tab.toId) };
-  return { id, kind: 'family', rootId: id === HOME_TAB_ID ? null : asId(tab.rootId), degrees: loadDegrees(tab.degrees as Partial<FamilyDegrees> | undefined) };
+  return { id, kind: 'family', rootId: id === HOME_TAB_ID ? null : asId(tab.rootId), view: loadView(tab.view as Partial<FamilyView> | undefined, legacy(tab.degrees)) };
 }
 
 // The first tab is always "Moje drzewo"; settings saved before tabs existed (a single rootId and degrees) become that tab plus, if the
 // view was on someone else, a tab for them.
 function normalize(stored: Record<string, unknown>): ViewPrefs {
   const meId = asId(stored.meId);
-  const legacyDegrees = loadDegrees(stored.degrees as Partial<FamilyDegrees> | undefined);
+  const legacyView = loadView(undefined, legacy(stored.degrees));
   const storedTabs = Array.isArray(stored.tabs) ? stored.tabs.map(normalizeTab).filter((t): t is ViewTab => t !== null) : [];
-  const home = storedTabs.find((t) => t.id === HOME_TAB_ID) ?? { id: HOME_TAB_ID, kind: 'family' as const, rootId: null, degrees: legacyDegrees };
+  const home = storedTabs.find((t) => t.id === HOME_TAB_ID) ?? { id: HOME_TAB_ID, kind: 'family' as const, rootId: null, view: legacyView };
   const tabs: ViewTab[] = [home, ...storedTabs.filter((t) => t.id !== HOME_TAB_ID)];
   const legacyRoot = asId(stored.rootId);
-  if (!Array.isArray(stored.tabs) && legacyRoot && legacyRoot !== meId) tabs.push({ id: newTabId(), kind: 'family', rootId: legacyRoot, degrees: legacyDegrees });
+  if (!Array.isArray(stored.tabs) && legacyRoot && legacyRoot !== meId) tabs.push({ id: newTabId(), kind: 'family', rootId: legacyRoot, view: legacyView });
   const storedActive = asId(stored.activeTabId);
   const activeTabId = storedActive && tabs.some((t) => t.id === storedActive) ? storedActive : tabs[tabs.length - 1]!.id;
   return { meId, tabs, activeTabId };
@@ -61,6 +75,11 @@ function load(): ViewPrefs {
   } catch {
     return normalize({});
   }
+}
+
+function currentView(prefs: ViewPrefs): FamilyView {
+  const active = prefs.tabs.find((t) => t.id === prefs.activeTabId);
+  return active?.kind === 'family' ? active.view : defaultView();
 }
 
 export function useViewPrefs() {
@@ -90,26 +109,26 @@ export function useViewPrefs() {
     return { ...p, tabs, activeTabId: closing.has(p.activeTabId) ? (tabs.some((t) => t.id === fallbackId) ? fallbackId : HOME_TAB_ID) : p.activeTabId };
   }), []);
 
-  // Opens (or switches to) a tab with this person's family, starting from the default degrees; my own family is always the "Moje drzewo" tab.
+  // Opens (or switches to) a tab with this person's family, shown as widely as the current tab; my own family is always the "Moje drzewo" tab.
   const openFamilyTab = useCallback((personId: string) => setPrefs((p) => {
     if (personId === p.meId) return { ...p, activeTabId: HOME_TAB_ID };
     const existing = p.tabs.find((t) => t.kind === 'family' && t.rootId === personId);
     if (existing) return { ...p, activeTabId: existing.id };
-    const tab: ViewTab = { id: newTabId(), kind: 'family', rootId: personId, degrees: loadDegrees(undefined) };
+    const tab: ViewTab = { id: newTabId(), kind: 'family', rootId: personId, view: currentView(p) };
     return { ...p, tabs: [...p.tabs, tab], activeTabId: tab.id };
   }), []);
 
-  // Moving to a relative changes the person in the current tab (degrees back to defaults); "Moje drzewo" and connection tabs keep their content and a tab opens instead.
+  // Moving to a relative changes the person in the current tab and keeps how much of the family it shows; "Moje drzewo" and connection tabs keep their content and a tab opens instead.
   const navigateTo = useCallback((personId: string) => setPrefs((p) => {
     const current = p.tabs.find((t) => t.id === p.activeTabId);
     if (personId === p.meId) return { ...p, activeTabId: HOME_TAB_ID };
     const duplicate = p.tabs.find((t) => t.kind === 'family' && t.rootId === personId);
     if (duplicate) return { ...p, activeTabId: duplicate.id };
     if (!current || current.id === HOME_TAB_ID || current.kind !== 'family') {
-      const tab: ViewTab = { id: newTabId(), kind: 'family', rootId: personId, degrees: loadDegrees(undefined) };
+      const tab: ViewTab = { id: newTabId(), kind: 'family', rootId: personId, view: currentView(p) };
       return { ...p, tabs: [...p.tabs, tab], activeTabId: tab.id };
     }
-    return { ...p, tabs: p.tabs.map((t) => (t.id === current.id ? { ...current, rootId: personId, degrees: loadDegrees(undefined) } : t)) };
+    return { ...p, tabs: p.tabs.map((t) => (t.id === current.id ? { ...current, rootId: personId } : t)) };
   }), []);
 
   const openConnectionTab = useCallback((fromId: string | null, toId: string | null) => setPrefs((p) => {
@@ -120,11 +139,10 @@ export function useViewPrefs() {
     return { ...p, tabs: [...p.tabs, tab], activeTabId: tab.id };
   }), []);
 
-
-  const changeDegree = useCallback((kind: keyof FamilyDegrees, delta: number) => setPrefs((p) => ({
+  const changeView = useCallback((change: Partial<FamilyView>) => setPrefs((p) => ({
     ...p,
-    tabs: p.tabs.map((t) => (t.id === p.activeTabId && t.kind === 'family' ? { ...t, degrees: { ...t.degrees, [kind]: clamp(clamp(t.degrees[kind], DEGREE_RANGES[kind]) + delta, DEGREE_RANGES[kind]) } } : t)),
+    tabs: p.tabs.map((t) => (t.id === p.activeTabId && t.kind === 'family' ? { ...t, view: loadView({ ...t.view, ...change }) } : t)),
   })), []);
 
-  return { prefs, activeTab, setMe, activateTab, closeTab, closeTabs, openFamilyTab, navigateTo, openConnectionTab, changeDegree };
+  return { prefs, activeTab, setMe, activateTab, closeTab, closeTabs, openFamilyTab, navigateTo, openConnectionTab, changeView };
 }
