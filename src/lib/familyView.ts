@@ -19,9 +19,8 @@ export function isPhoneLayout(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
 }
 
-// A phone screen fits far fewer cards, so a new tab starts with the closest family only.
 export function defaultView(): FamilyView {
-  return isPhoneLayout() ? { mode: 'family', range: 1, generations: 2, spouseFamily: true } : { mode: 'family', range: 2, generations: 3, spouseFamily: true };
+  return { mode: 'family', range: 1, generations: isPhoneLayout() ? 2 : 3, spouseFamily: true };
 }
 
 function directLine(people: PeopleById, rootId: string, generations: number, step: (person: Person) => string[]): string[] {
