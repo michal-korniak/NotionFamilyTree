@@ -37,7 +37,7 @@ function directLine(people: PeopleById, rootId: string, generations: number, ste
 // and their family) is not kinship. For each range, how many generations down are shown from the ancestors 0, 1, 2… generations up: range 3
 // reaches cousins' children (2 up, 3 down) but not parents' cousins (3 up, 2 down).
 const RANGE_RULES: Record<number, number[]> = {
-  1: [1, 1],
+  1: [2, 1, 0],
   2: [2, 2, 1],
   3: [3, 3, 3, 1],
 };

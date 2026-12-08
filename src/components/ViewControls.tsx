@@ -25,8 +25,8 @@ const modes: { mode: ViewMode; label: string }[] = [
 const rangeNames: Record<number, string> = { 1: 'Najbliżsi', 2: 'Bliska rodzina', 3: 'Dalsza rodzina' };
 
 const rangeDescriptions: Record<number, string> = {
-  1: 'rodzice, rodzeństwo, małżonek, dzieci',
-  2: '+ dziadkowie, wnuki, wujostwo, bratankowie i siostrzeńcy',
+  1: 'rodzice, rodzeństwo, małżonek, dzieci, dziadkowie, wnuki',
+  2: '+ wujostwo, bratankowie i siostrzeńcy',
   3: '+ kuzynostwo i ich dzieci, pradziadkowie, prawnuki, rodzeństwo dziadków',
 };
 
