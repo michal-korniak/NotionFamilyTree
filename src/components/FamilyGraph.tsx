@@ -9,7 +9,6 @@ import { computeFamilyRoutes, familySegments, type FamilyRoute } from '../lib/fa
 import { FamilyEdge } from './FamilyEdge';
 import { PersonNode, type HighlightState, type PersonFlowNode } from './PersonNode';
 import { storedDrawerWidth } from '../hooks/useDrawerWidth';
-import { isPhoneLayout } from '../lib/familyView';
 
 export interface FocusRequest {
   id: string;
@@ -20,6 +19,8 @@ interface FamilyGraphProps {
   people: PeopleById;
   layout: TreeLayout;
   selectedId: string | null;
+  // The person whose tree is shown; a double click on the empty canvas zooms in on them.
+  centerId?: string | null;
   focusRequest: FocusRequest | null;
   theme: Theme;
   viewKey: string;
@@ -52,7 +53,7 @@ const NODE_Z_INDEX = 10;
 const FOCUS_ZOOM = 1.1;
 // Clamped so a tiny tree isn't blown up and a wide tree on a phone stays readable (the minimap and panning cover the rest).
 const FIT_VIEW_OPTIONS = { padding: 0.15, minZoom: 0.4, maxZoom: 1, duration: 300 };
-const DOUBLE_TAP_MS = 250;
+const DOUBLE_TAP_MS = 350;
 
 function familyEdgeRelation(route: FamilyRoute, childId: string, selectedId: string): Relation | null {
   if (childId === selectedId) return 'parent';
@@ -99,7 +100,7 @@ function highlightFor(id: string, selectedId: string | null, relations: Map<stri
   return relations.get(id) ?? 'dimmed';
 }
 
-function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu }: FamilyGraphProps) {
+function Graph({ people, layout, selectedId, centerId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu }: FamilyGraphProps) {
   const { setCenter, fitView } = useReactFlow();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewportPinnedRef = useRef(false);
@@ -159,26 +160,21 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, conte
   const handleMoveStart = useCallback((event: MouseEvent | TouchEvent | null) => { if (event) viewportPinnedRef.current = true; }, []);
   const handleFitView = useCallback(() => { viewportPinnedRef.current = false; }, []);
 
-  // On a phone a tap opens the drawer over the whole screen, so a second tap would land on the drawer: the tap is held back briefly and a
-  // second tap on the same card zooms in on that person instead.
-  const pendingTap = useRef<{ id: string; timer: number } | null>(null);
-  useEffect(() => () => { if (pendingTap.current) window.clearTimeout(pendingTap.current.timer); }, []);
-  const handleNodeClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => {
-    if (!isPhoneLayout()) { onSelect(node.id); return; }
-    const pending = pendingTap.current;
-    if (pending) window.clearTimeout(pending.timer);
-    if (pending?.id === node.id) {
-      pendingTap.current = null;
-      const position = layout.positions.get(node.id);
-      if (!position) return;
-      viewportPinnedRef.current = true;
-      void setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, { zoom: FOCUS_ZOOM, duration: 400 });
-      return;
-    }
-    pendingTap.current = { id: node.id, timer: window.setTimeout(() => { pendingTap.current = null; onSelect(node.id); }, DOUBLE_TAP_MS) };
-  }, [onSelect, layout, setCenter]);
-  const handlePaneClick = useCallback(() => onSelect(null), [onSelect]);
-  const handleNodeDoubleClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => { if (!isPhoneLayout()) onOpenFamily?.(node.id); }, [onOpenFamily]);
+  // A double click or double tap on the empty canvas zooms in on the person whose tree this is. It is detected from two pane clicks rather than
+  // dblclick, which phones do not all send for a double tap.
+  const lastPaneClick = useRef(0);
+  const handlePaneClick = useCallback(() => {
+    const now = Date.now();
+    const isDouble = now - lastPaneClick.current < DOUBLE_TAP_MS;
+    lastPaneClick.current = isDouble ? 0 : now;
+    if (!isDouble) { onSelect(null); return; }
+    const position = centerId ? layout.positions.get(centerId) : undefined;
+    if (!position) return;
+    viewportPinnedRef.current = true;
+    void setCenter(position.x + NODE_WIDTH / 2, position.y + NODE_HEIGHT / 2, { zoom: FOCUS_ZOOM, duration: 400 });
+  }, [onSelect, centerId, layout, setCenter]);
+  const handleNodeClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => onSelect(node.id), [onSelect]);
+  const handleNodeDoubleClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => onOpenFamily?.(node.id), [onOpenFamily]);
   const handleNodeContextMenu = useCallback<NodeMouseHandler<PersonFlowNode>>((event, node) => { event.preventDefault(); onNodeMenu?.(node.id, event.clientX, event.clientY); }, [onNodeMenu]);
   const handlePaneContextMenu = useCallback((event: MouseEvent | React.MouseEvent) => { event.preventDefault(); onPaneMenu?.(event.clientX, event.clientY); }, [onPaneMenu]);
   const miniMapColor = useCallback((node: PersonFlowNode) => {
