@@ -21,13 +21,12 @@ const modes: { mode: ViewMode; label: string }[] = [
   { mode: 'descendants', label: 'Potomkowie' },
 ];
 
-const rangeNames: Record<number, string> = { 1: 'Najbliżsi', 2: 'Bliska rodzina', 3: 'Szeroka rodzina', 4: 'Cała rodzina' };
+const rangeNames: Record<number, string> = { 1: 'Najbliżsi', 2: 'Bliska rodzina', 3: 'Szeroka rodzina' };
 
 const rangeDescriptions: Record<number, string> = {
   1: 'rodzice, rodzeństwo, małżonek, dzieci',
   2: '+ dziadkowie, wnuki, wujostwo, bratankowie i siostrzeńcy',
   3: '+ kuzynostwo, pradziadkowie, prawnuki, rodzeństwo dziadków',
-  4: 'wszyscy powiązani z tą osobą',
 };
 
 const ancestorNames = ['Rodzice', 'Dziadkowie', 'Pradziadkowie'];
@@ -76,7 +75,7 @@ function ModeSwitch({ view, onViewChange, className = '' }: { view: FamilyView; 
 
 function SpouseSwitch({ view, onViewChange, className = '' }: { view: FamilyView; onViewChange: ViewControlsProps['onViewChange']; className?: string }) {
   return (
-    <button type="button" role="switch" aria-checked={view.spouseFamily} onClick={() => onViewChange({ spouseFamily: !view.spouseFamily })} title="Rodzice, rodzeństwo i dzieci małżonka (szerzej przy szerszym zakresie)" className={`flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300 ${className}`}>
+    <button type="button" role="switch" aria-checked={view.spouseFamily} onClick={() => onViewChange({ spouseFamily: !view.spouseFamily })} title="To samo także dla małżonka" className={`flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300 ${className}`}>
       <span aria-hidden="true" className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${view.spouseFamily ? 'bg-zinc-900 dark:bg-zinc-100' : 'bg-zinc-300 dark:bg-zinc-700'}`}>
         <span className={`absolute top-0.5 size-3 rounded-full bg-white transition-[left] dark:bg-zinc-900 ${view.spouseFamily ? 'left-3.5' : 'left-0.5'}`} />
       </span>
@@ -98,7 +97,7 @@ function DesktopPanel({ view, shownCount, totalCount, onViewChange }: { view: Fa
           <span className="min-w-28 text-center text-xs font-semibold text-zinc-900 dark:text-zinc-100">{levelName(view.mode, level)}</span>
           <button type="button" className={stepButton} onClick={() => onViewChange(withLevel(view, level + 1))} disabled={level >= limits.max} aria-label="Więcej"><Plus className="size-3.5" /></button>
         </div>
-        {view.mode === 'family' && view.range < RANGE_LIMITS.max && <SpouseSwitch view={view} onViewChange={onViewChange} className="h-7 border-l border-zinc-200 pr-2 pl-3 dark:border-zinc-800" />}
+        <SpouseSwitch view={view} onViewChange={onViewChange} className="h-7 border-l border-zinc-200 pr-2 pl-3 dark:border-zinc-800" />
       </div>
       <p className="rounded bg-zinc-50/90 px-1.5 text-xs text-zinc-500 backdrop-blur dark:bg-zinc-950/90">
         {levelDescription(view.mode, level)} · <span className="font-medium text-zinc-700 dark:text-zinc-300">{shownCount} z {countOf(totalCount, 'osoby', 'osób', 'osób')}</span>
@@ -133,7 +132,7 @@ function PhoneSheet({ view, countFor, onViewChange, onClose }: { view: FamilyVie
             );
           })}
         </div>
-        {view.mode === 'family' && view.range < RANGE_LIMITS.max && <SpouseSwitch view={view} onViewChange={onViewChange} className="min-h-12 flex-row-reverse justify-between px-1 text-sm! text-zinc-900! dark:text-zinc-100!" />}
+        <SpouseSwitch view={view} onViewChange={onViewChange} className="min-h-12 flex-row-reverse justify-between px-1 text-sm! text-zinc-900! dark:text-zinc-100!" />
         <button type="button" onClick={onClose} className="h-12 shrink-0 rounded-lg bg-zinc-900 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">Gotowe</button>
       </div>
     </div>

@@ -24,7 +24,7 @@ const modes: ViewMode[] = ['family', 'ancestors', 'descendants'];
 // Tabs saved before views existed carry the four degree counters; the kinship degree maps onto the nearest range.
 function rangeFromKinship(kinship: unknown): number | undefined {
   if (typeof kinship !== 'number' || !Number.isFinite(kinship)) return undefined;
-  return kinship <= 1 ? 1 : kinship <= 3 ? 2 : kinship <= 5 ? 3 : 4;
+  return kinship <= 1 ? 1 : kinship <= 3 ? 2 : 3;
 }
 
 function loadView(stored: Partial<FamilyView> | undefined, legacyDegrees?: Record<string, unknown>): FamilyView {
