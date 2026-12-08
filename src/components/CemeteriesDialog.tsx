@@ -12,6 +12,7 @@ import { PhotoGallery } from './PhotoGallery';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CemeteryInput } from './CemeteryInput';
 import { LinkedText } from './LinkedText';
+import { useCloseOnBack } from '../hooks/useBackHandler';
 
 interface CemeteriesDialogProps {
   people: PeopleById;
@@ -136,6 +137,7 @@ function MergePanel({ people, graves, ids, onMerge, onCancel }: { people: People
 }
 
 export function CemeteriesDialog({ people, graves, meId, withPhotos, onSelectPerson, onSaveGrave, onMerge, onRemoveGrave, onClose }: CemeteriesDialogProps) {
+  useCloseOnBack(true, onClose);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<{ id: string; values: GraveValues } | null>(null);
   // null: not merging; otherwise the graves ticked so far.

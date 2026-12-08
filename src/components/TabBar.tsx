@@ -124,18 +124,19 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onMenu }: TabBarPr
 
   const mask = edgeMask(overflow.start, overflow.end);
   return (
-    <div className="h-9 shrink-0 border-b border-zinc-200 bg-zinc-100/80 dark:border-zinc-800 dark:bg-zinc-900/60">
+    <div className="h-9 max-sm:h-12 shrink-0 border-b border-zinc-200 bg-zinc-100/80 dark:border-zinc-800 dark:bg-zinc-900/60">
     <div ref={listRef} role="tablist" aria-label="Otwarte drzewa" onScroll={measure} style={{ maskImage: mask, WebkitMaskImage: mask }} className="flex h-full items-end gap-1 overflow-x-auto px-2 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {tabs.map((tab) => {
         const active = tab.id === activeId;
         return (
-          <div key={tab.id} onContextMenu={(e) => { e.preventDefault(); if (lastPointerType.current === 'mouse') onMenu(tab.id, e.clientX, e.clientY); }} onPointerDown={(e) => startLongPress(e, tab.id)} onPointerMove={moveLongPress} onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onClickCapture={(e) => { if (suppressClick.current) { e.stopPropagation(); e.preventDefault(); suppressClick.current = false; } }} className={`group flex h-8 max-w-60 shrink-0 items-center rounded-t-lg select-none [-webkit-touch-callout:none] border border-b-0 text-xs transition-colors ${active ? 'border-zinc-200 bg-zinc-50 text-zinc-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100' : 'border-transparent text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-800 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-200'}`}>
-            <button type="button" role="tab" aria-selected={active} onClick={() => onActivate(tab.id)} onAuxClick={(e) => { if (e.button === 1 && tab.closable) { e.preventDefault(); onClose(tab.id); } }} title={tab.label} className={`flex h-full min-w-0 items-center gap-1.5 pl-3 ${tab.closable ? 'pr-1' : 'pr-3'} ${active ? 'font-medium' : ''}`}>
+          <div key={tab.id} onContextMenu={(e) => { e.preventDefault(); if (lastPointerType.current === 'mouse') onMenu(tab.id, e.clientX, e.clientY); }} onPointerDown={(e) => startLongPress(e, tab.id)} onPointerMove={moveLongPress} onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onClickCapture={(e) => { if (suppressClick.current) { e.stopPropagation(); e.preventDefault(); suppressClick.current = false; } }} className={`group flex h-8 max-sm:h-11 max-w-60 shrink-0 items-center rounded-t-lg select-none [-webkit-touch-callout:none] border border-b-0 text-xs transition-colors ${active ? 'border-zinc-200 bg-zinc-50 text-zinc-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100' : 'border-transparent text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-800 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-200'}`}>
+            <button type="button" role="tab" aria-selected={active} onClick={() => onActivate(tab.id)} onAuxClick={(e) => { if (e.button === 1 && tab.closable) { e.preventDefault(); onClose(tab.id); } }} title={tab.label} className={`flex h-full min-w-0 items-center gap-1.5 pl-3 ${tab.closable && active ? 'pr-1' : tab.closable ? 'pr-1 max-sm:pr-3' : 'pr-3'} ${active ? 'font-medium' : ''}`}>
               <span className="shrink-0 text-zinc-400">{icons[tab.icon]}</span>
               <span className="truncate">{tab.label}</span>
             </button>
+            {/* On a phone only the open tab shows its close button: a 44 px one beside every tab would crowd the strip, and the others close from their long-press menu. */}
             {tab.closable && (
-              <button type="button" onClick={() => onClose(tab.id)} aria-label={`Zamknij kartę: ${tab.label}`} title="Zamknij kartę" className={`mr-1.5 grid size-5 shrink-0 place-items-center rounded text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 ${active ? '' : 'mouse:opacity-0 mouse:group-hover:opacity-100'}`}>
+              <button type="button" onClick={() => onClose(tab.id)} aria-label={`Zamknij kartę: ${tab.label}`} title="Zamknij kartę" className={`mr-1.5 grid size-5 max-sm:mr-0 max-sm:size-11 shrink-0 place-items-center rounded text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 ${active ? '' : 'max-sm:hidden mouse:opacity-0 mouse:group-hover:opacity-100'}`}>
                 <X className="size-3" />
               </button>
             )}

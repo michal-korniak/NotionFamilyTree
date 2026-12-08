@@ -25,6 +25,7 @@ interface TopBarProps {
   onConnectNotion: () => void;
   onToggleTheme: () => void;
   onSelect: (id: string) => void;
+  recentIds: string[];
   onAddPerson: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -36,7 +37,7 @@ interface TopBarProps {
 }
 
 
-export function TopBar({ people, stats, sourceName, theme, canUndo, canRedo, notionPending, notionConflicts = [], refreshing, onRefresh, onOpenNotion, onConnectNotion, onGoHome, onChangeMe, onToggleTheme, onSelect, onAddPerson, onUndo, onRedo, onReset, onExportGedcom, onShowCemeteries }: TopBarProps) {
+export function TopBar({ people, stats, sourceName, theme, canUndo, canRedo, notionPending, notionConflicts = [], refreshing, onRefresh, onOpenNotion, onConnectNotion, onGoHome, onChangeMe, onToggleTheme, onSelect, recentIds, onAddPerson, onUndo, onRedo, onReset, onExportGedcom, onShowCemeteries }: TopBarProps) {
   return (
     <header className="relative z-40 flex h-14 shrink-0 items-center gap-2 border-b border-zinc-200 bg-white/80 px-3 backdrop-blur sm:gap-4 sm:px-4 dark:border-zinc-800 dark:bg-zinc-950/80">
       <div className="hidden min-w-0 items-center gap-2 sm:flex">
@@ -54,7 +55,7 @@ export function TopBar({ people, stats, sourceName, theme, canUndo, canRedo, not
         </div>
       </div>
       <div className="flex min-w-0 flex-1 justify-center">
-        <SearchBar people={people} onSelect={onSelect} />
+        <SearchBar people={people} recentIds={recentIds} onSelect={onSelect} />
       </div>
       <div className="hidden sm:block">
         <StatsBar stats={stats} />
@@ -70,19 +71,19 @@ export function TopBar({ people, stats, sourceName, theme, canUndo, canRedo, not
             {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </IconButton>
         </div>
-        <div className="flex h-8 items-stretch rounded-md border border-zinc-200 sm:hidden dark:border-zinc-800">
-          <button type="button" onClick={onUndo} disabled={!canUndo} aria-label="Cofnij" title="Cofnij" className="grid w-8 place-items-center rounded-l-md border-r border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:text-zinc-300 dark:border-zinc-800 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 dark:disabled:text-zinc-700"><Undo2 className="size-3.5" /></button>
-          <button type="button" onClick={onRedo} disabled={!canRedo} aria-label="Ponów" title="Ponów" className="grid w-8 place-items-center rounded-r-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 dark:disabled:text-zinc-700"><Redo2 className="size-3.5" /></button>
+        <div className="flex h-11 items-stretch rounded-md border border-zinc-200 sm:hidden dark:border-zinc-800">
+          <button type="button" onClick={onUndo} disabled={!canUndo} aria-label="Cofnij" title="Cofnij" className="grid w-11 place-items-center rounded-l-md border-r border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:text-zinc-300 dark:border-zinc-800 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 dark:disabled:text-zinc-700"><Undo2 className="size-3.5" /></button>
+          <button type="button" onClick={onRedo} disabled={!canRedo} aria-label="Ponów" title="Ponów" className="grid w-11 place-items-center rounded-r-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 dark:disabled:text-zinc-700"><Redo2 className="size-3.5" /></button>
         </div>
         {notionPending === undefined && (
-          <button type="button" onClick={onConnectNotion} title="Połącz z Notion: utwórz bazy w Notion i zapisz w nich to drzewo" className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900">
+          <button type="button" onClick={onConnectNotion} title="Połącz z Notion: utwórz bazy w Notion i zapisz w nich to drzewo" className="inline-flex h-8 max-sm:h-11 items-center gap-1.5 rounded-md border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900">
             <NotionIcon className="size-3.5" />
             <span className="hidden lg:inline">Połącz z Notion</span>
           </button>
         )}
         {notionPending !== undefined && (
-          <div className="flex h-8 items-stretch rounded-md border border-zinc-200 dark:border-zinc-800">
-            <button type="button" onClick={onRefresh} disabled={refreshing} aria-label={refreshing ? 'Odświeżanie z Notion…' : 'Odśwież z Notion'} title={refreshing ? 'Odświeżanie z Notion…' : 'Odśwież z Notion'} className="grid w-8 place-items-center rounded-l-md border-r border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:cursor-default dark:border-zinc-800 dark:hover:bg-zinc-900 dark:hover:text-zinc-100">
+          <div className="flex h-8 items-stretch rounded-md border border-zinc-200 max-sm:h-11 dark:border-zinc-800">
+            <button type="button" onClick={onRefresh} disabled={refreshing} aria-label={refreshing ? 'Odświeżanie z Notion…' : 'Odśwież z Notion'} title={refreshing ? 'Odświeżanie z Notion…' : 'Odśwież z Notion'} className="grid w-8 max-sm:w-11 place-items-center rounded-l-md border-r border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:cursor-default dark:border-zinc-800 dark:hover:bg-zinc-900 dark:hover:text-zinc-100">
               <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
             <button type="button" onClick={onOpenNotion} className="relative inline-flex items-center gap-1.5 rounded-r-md px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900" title={notionConflicts.length ? `Ktoś zmienił w Notion: ${notionConflicts.join(', ')}. Zapis wczyta aktualne dane i odrzuci niezapisane zmiany.` : notionPending ? `Zapisz w Notion: ${countOf(notionPending, 'zmiana', 'zmiany', 'zmian')}` : 'Notion jest aktualny'}>
@@ -105,7 +106,7 @@ export function TopBar({ people, stats, sourceName, theme, canUndo, canRedo, not
 // Close lives behind a menu so closing, which drops the local copy of the tree, is never a single stray click.
 interface CompactMenuItem { label: string; icon: ReactNode; disabled?: boolean; onSelect: () => void }
 
-// On narrow screens the top bar has no room for undo/redo, refresh and the theme switch, so they move into this menu.
+// On narrow screens the top bar has no room for adding a person, graves and the theme switch, so they move into this menu.
 function MoreMenu({ compactItems, themeItem, onChangeMe, onShowCemeteries, onExportGedcom, onClose }: { compactItems: (CompactMenuItem | 'separator')[]; themeItem: CompactMenuItem; onChangeMe: () => void; onShowCemeteries: () => void; onExportGedcom: () => void; onClose: () => void }) {
   const install = useInstallPrompt();
   const [open, setOpen] = useState(false);
@@ -120,11 +121,11 @@ function MoreMenu({ compactItems, themeItem, onChangeMe, onShowCemeteries, onExp
     return () => { window.removeEventListener('pointerdown', onPointerDown); window.removeEventListener('keydown', onKeyDown); };
   }, [open]);
 
-  const item = 'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors';
+  const item = 'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 max-sm:py-3 max-sm:text-sm text-left text-xs transition-colors';
   const choose = (action: () => void) => () => { setOpen(false); action(); };
   return (
     <div ref={rootRef} className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-label="Więcej akcji" aria-expanded={open} title="Więcej akcji" className={`relative grid size-8 place-items-center rounded-md transition-colors ${open ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-label="Więcej akcji" aria-expanded={open} title="Więcej akcji" className={`relative grid size-8 max-sm:size-11 place-items-center rounded-md transition-colors ${open ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'}`}>
         <MoreHorizontal className="size-4" />
       </button>
       {open && (

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type NodeMouseHandler } from '@xyflow/react';
+import { LocateFixed } from 'lucide-react';
+import { Background, BackgroundVariant, ControlButton, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type NodeMouseHandler } from '@xyflow/react';
 import type { PeopleById } from '../types/person';
 import type { TreeLayout } from '../lib/layout';
 import { NODE_HEIGHT, NODE_WIDTH } from '../lib/layout';
@@ -9,6 +10,7 @@ import { computeFamilyRoutes, familySegments, type FamilyRoute } from '../lib/fa
 import { FamilyEdge } from './FamilyEdge';
 import { PersonNode, type HighlightState, type PersonFlowNode } from './PersonNode';
 import { storedDrawerWidth } from '../hooks/useDrawerWidth';
+import { isPhoneLayout } from '../lib/familyView';
 
 export interface FocusRequest {
   id: string;
@@ -28,6 +30,9 @@ interface FamilyGraphProps {
   onOpenFamily?: (id: string) => void;
   onNodeMenu?: (id: string, x: number, y: number) => void;
   onPaneMenu?: (x: number, y: number) => void;
+  // Centers on the person whose tree is shown; offered in the zoom controls in place of fitting the whole tree.
+  onCenter?: () => void;
+  centerLabel?: string;
 }
 
 const nodeTypes = { person: PersonNode };
@@ -49,8 +54,11 @@ const POLISH_ARIA_LABELS = {
 // Above every edge layer (edges use z-index 0–3 to order colours), so lines never draw over a card.
 const NODE_Z_INDEX = 10;
 const FOCUS_ZOOM = 1.1;
+// The share of the canvas a phone's person sheet covers (its h-[48%]).
+const PHONE_SHEET_SHARE = 0.48;
 // Clamped so a tiny tree isn't blown up and a wide tree on a phone stays readable (the minimap and panning cover the rest).
-const FIT_VIEW_OPTIONS = { padding: 0.15, minZoom: 0.4, maxZoom: 1, duration: 300 };
+// Fitting a wide family onto a phone would shrink the cards' text to a few pixels, so there it stops at a readable size and the rest is panned to.
+const FIT_VIEW_OPTIONS = { padding: 0.15, minZoom: isPhoneLayout() ? 0.7 : 0.4, maxZoom: 1, duration: 300 };
 const DOUBLE_TAP_MS = 350;
 const DOUBLE_TAP_ZOOM_STEP = 2;
 const MAX_ZOOM = 2;
@@ -100,7 +108,7 @@ function highlightFor(id: string, selectedId: string | null, relations: Map<stri
   return relations.get(id) ?? 'dimmed';
 }
 
-function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu }: FamilyGraphProps) {
+function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, contentKey, unionKindOf, onSelect, onOpenFamily, onNodeMenu, onPaneMenu, onCenter, centerLabel }: FamilyGraphProps) {
   const { setCenter, fitView, setViewport, getViewport, screenToFlowPosition } = useReactFlow();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewportPinnedRef = useRef(false);
@@ -119,10 +127,12 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, conte
     handledFocusRef.current = focusRequest;
     const position = layout.positions.get(focusRequest.id);
     if (!position) return;
-    // Focus always opens the drawer on wider screens, so center within the area left of it.
-    const drawerOffset = window.matchMedia('(min-width: 640px)').matches ? storedDrawerWidth() / 2 / FOCUS_ZOOM : 0;
+    // Focus always opens the drawer on wider screens, so center within the area left of it; on a phone, within the area above the sheet.
+    const phone = isPhoneLayout();
+    const drawerOffset = phone ? 0 : storedDrawerWidth() / 2 / FOCUS_ZOOM;
+    const sheetOffset = phone ? ((containerRef.current?.clientHeight ?? 0) * PHONE_SHEET_SHARE) / 2 / FOCUS_ZOOM : 0;
     viewportPinnedRef.current = true;
-    void setCenter(position.x + NODE_WIDTH / 2 + drawerOffset, position.y + NODE_HEIGHT / 2, { zoom: FOCUS_ZOOM, duration: 600 });
+    void setCenter(position.x + NODE_WIDTH / 2 + drawerOffset, position.y + NODE_HEIGHT / 2 + sheetOffset, { zoom: FOCUS_ZOOM, duration: 600 });
   }, [focusRequest, layout, setCenter]);
 
   // Keep the whole tree in view when the window resizes, until the user pans/zooms or focuses someone; "fit view" in the controls re-enables it.
@@ -158,7 +168,6 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, conte
   }, [contentKey, fitView]);
 
   const handleMoveStart = useCallback((event: MouseEvent | TouchEvent | null) => { if (event) viewportPinnedRef.current = true; }, []);
-  const handleFitView = useCallback(() => { viewportPinnedRef.current = false; }, []);
 
   // A double click or double tap on the empty canvas zooms in around the tapped point. It is detected from two pane clicks rather than dblclick,
   // which phones do not all send for a double tap.
@@ -175,7 +184,17 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, conte
     viewportPinnedRef.current = true;
     void setViewport({ x: event.clientX - bounds.left - point.x * zoom, y: event.clientY - bounds.top - point.y * zoom, zoom }, { duration: 300 });
   }, [onSelect, screenToFlowPosition, getViewport, setViewport]);
-  const handleNodeClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => onSelect(node.id), [onSelect]);
+  const handleNodeClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => {
+    onSelect(node.id);
+    // A person tapped in the lower half of a phone would end up under their own sheet, so the tree is moved up to keep them in view.
+    const height = containerRef.current?.clientHeight;
+    if (!isPhoneLayout() || !height) return;
+    const { x, y, zoom } = getViewport();
+    const visibleHeight = height * (1 - PHONE_SHEET_SHARE);
+    if (y + (node.position.y + NODE_HEIGHT) * zoom <= visibleHeight) return;
+    viewportPinnedRef.current = true;
+    void setViewport({ x, y: visibleHeight / 2 - (node.position.y + NODE_HEIGHT / 2) * zoom, zoom }, { duration: 300 });
+  }, [onSelect, getViewport, setViewport]);
   const handleNodeDoubleClick = useCallback<NodeMouseHandler<PersonFlowNode>>((_, node) => onOpenFamily?.(node.id), [onOpenFamily]);
   const handleNodeContextMenu = useCallback<NodeMouseHandler<PersonFlowNode>>((event, node) => { event.preventDefault(); onNodeMenu?.(node.id, event.clientX, event.clientY); }, [onNodeMenu]);
   const handlePaneContextMenu = useCallback((event: MouseEvent | React.MouseEvent) => { event.preventDefault(); onPaneMenu?.(event.clientX, event.clientY); }, [onPaneMenu]);
@@ -190,7 +209,9 @@ function Graph({ people, layout, selectedId, focusRequest, theme, viewKey, conte
     <div ref={containerRef} className="size-full">
       <ReactFlow<PersonFlowNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode={theme} onNodeClick={handleNodeClick} onNodeDoubleClick={handleNodeDoubleClick} onNodeContextMenu={handleNodeContextMenu} onPaneContextMenu={handlePaneContextMenu} zoomOnDoubleClick={false} onPaneClick={handlePaneClick} onMoveStart={handleMoveStart} ariaLabelConfig={POLISH_ARIA_LABELS} nodesDraggable={false} nodesConnectable={false} edgesFocusable={false} minZoom={0.1} maxZoom={MAX_ZOOM} fitView fitViewOptions={FIT_VIEW_OPTIONS}>
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} className="text-zinc-300 dark:text-zinc-800" color="currentColor" />
-        <Controls showInteractive={false} position="bottom-left" fitViewOptions={FIT_VIEW_OPTIONS} onFitView={handleFitView} />
+        <Controls showInteractive={false} showFitView={false} position="bottom-left">
+          {onCenter && <ControlButton onClick={onCenter} aria-label={centerLabel} title={centerLabel}><LocateFixed className="fill-none!" /></ControlButton>}
+        </Controls>
         <MiniMap<PersonFlowNode> pannable zoomable nodeColor={miniMapColor} nodeBorderRadius={6} maskColor={theme === 'dark' ? 'rgb(9 9 11 / 0.7)' : 'rgb(250 250 250 / 0.7)'} className="hidden! md:block!" />
       </ReactFlow>
     </div>

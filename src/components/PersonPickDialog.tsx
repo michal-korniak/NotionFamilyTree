@@ -5,6 +5,7 @@ import { searchPeople } from '../lib/search';
 import { formatLifeYears, isDeceased } from '../lib/dates';
 import { displayName, nameWithoutHonorific } from '../lib/names';
 import { Avatar } from './Avatar';
+import { useCloseOnBack } from '../hooks/useBackHandler';
 
 interface PersonPickDialogProps {
   title: string;
@@ -15,6 +16,7 @@ interface PersonPickDialogProps {
 }
 
 export function PersonPickDialog({ title, people, exclude, onPick, onClose }: PersonPickDialogProps) {
+  useCloseOnBack(true, onClose);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const results = useMemo(() => searchPeople(people, query, Infinity, exclude), [people, query, exclude]);

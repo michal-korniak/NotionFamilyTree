@@ -2,6 +2,7 @@ import { Check, ChevronDown, LocateFixed, Minus, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { GENERATION_LIMITS, RANGE_LIMITS, type FamilyView, type ViewMode } from '../lib/familyView';
 import { countOf } from '../lib/plural';
+import { useCloseOnBack } from '../hooks/useBackHandler';
 
 interface ViewControlsProps {
   view?: FamilyView;
@@ -107,6 +108,7 @@ function DesktopPanel({ view, shownCount, totalCount, onViewChange }: { view: Fa
 }
 
 function PhoneSheet({ view, countFor, onViewChange, onClose }: { view: FamilyView; countFor: ViewControlsProps['countFor']; onViewChange: ViewControlsProps['onViewChange']; onClose: () => void }) {
+  useCloseOnBack(true, onClose);
   const level = levelOf(view);
   const limits = limitsOf(view.mode);
   const levels = Array.from({ length: limits.max - limits.min + 1 }, (_, i) => limits.min + i);

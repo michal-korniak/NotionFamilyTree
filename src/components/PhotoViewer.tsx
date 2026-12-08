@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Download, Loader2, X } from 'lucide-react';
+import { useCloseOnBack } from '../hooks/useBackHandler';
 
 interface PhotoViewerProps {
   name: string;
@@ -48,6 +49,7 @@ async function downloadPhoto(url: string, name: string) {
 
 // Rendered into <body>: the drawer's own positioning would otherwise clip a fixed overlay.
 export function PhotoViewer({ name, load, onClose, children, counter, onPrevious, onNext }: PhotoViewerProps) {
+  useCloseOnBack(true, onClose);
   const [url, setUrl] = useState<string>();
   const [error, setError] = useState<string>();
 

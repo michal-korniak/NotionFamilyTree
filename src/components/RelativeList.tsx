@@ -61,7 +61,7 @@ export function RelativeList({ title, relation, ids, people, onSelect, editing, 
           {relatives.map((person) => (
             <li key={person.id} className="border-b border-zinc-200 last:border-b-0 dark:border-zinc-800">
               <div className="group/row relative">
-                <button type="button" onClick={() => onSelect(person.id)} className="group flex w-full items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900">
+                <button type="button" onClick={() => onSelect(person.id)} className={`group flex w-full items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900 ${editing ? (unionEditor ? 'max-sm:pr-24' : 'max-sm:pr-12') : ''}`}>
                   <Avatar name={nameWithoutHonorific(person)} gender={person.gender} size="sm" deceased={isDeceased(person)} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{displayName(person)}</span>
@@ -71,12 +71,12 @@ export function RelativeList({ title, relation, ids, people, onSelect, editing, 
                   {!editing && !unionEditor && <ChevronRight className="size-4 text-zinc-300 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-500 dark:text-zinc-700" />}
                 </button>
                 {unionEditor && editingUnionOf !== person.id && (
-                  <button type="button" onClick={() => setEditingUnionOf(person.id)} aria-label={`Edytuj związek z: ${displayName(person)}`} title="Edytuj związek" className={`absolute top-1/2 ${editing ? 'right-9' : 'right-2'} grid size-6 -translate-y-1/2 place-items-center rounded text-zinc-400 transition-opacity mouse:opacity-0 mouse:group-hover/row:opacity-100 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:opacity-100 dark:hover:bg-zinc-800 dark:hover:text-zinc-100`}>
+                  <button type="button" onClick={() => setEditingUnionOf(person.id)} aria-label={`Edytuj związek z: ${displayName(person)}`} title="Edytuj związek" className={`absolute top-1/2 ${editing ? 'right-9 max-sm:right-12' : 'right-2'} grid size-6 -translate-y-1/2 place-items-center rounded text-zinc-400 transition-opacity mouse:opacity-0 mouse:group-hover/row:opacity-100 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:opacity-100 dark:hover:bg-zinc-800 dark:hover:text-zinc-100`}>
                     <Pencil className="size-3.5" />
                   </button>
                 )}
                 {editing && (
-                  <button type="button" onClick={() => editing.onRemove(person.id)} aria-label={`Usuń powiązanie: ${person.name}`} title="Usuń powiązanie" className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 place-items-center rounded text-zinc-400 transition-opacity mouse:opacity-0 mouse:group-hover/row:opacity-100 hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 dark:hover:bg-red-950/50 dark:hover:text-red-400">
+                  <button type="button" onClick={() => editing.onRemove(person.id)} aria-label={`Usuń powiązanie: ${person.name}`} title="Usuń powiązanie" className="absolute top-1/2 right-2 grid size-6 max-sm:right-1 max-sm:size-11 -translate-y-1/2 place-items-center rounded text-zinc-400 transition-opacity mouse:opacity-0 mouse:group-hover/row:opacity-100 hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 dark:hover:bg-red-950/50 dark:hover:text-red-400">
                     <X className="size-3.5" />
                   </button>
                 )}

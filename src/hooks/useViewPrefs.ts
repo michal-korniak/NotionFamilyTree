@@ -131,6 +131,13 @@ export function useViewPrefs() {
     return { ...p, tabs: p.tabs.map((t) => (t.id === current.id ? { ...current, rootId: personId } : t)) };
   }), []);
 
+  // Going back to a tree seen before: its tab, showing the person it showed then.
+  const showTab = useCallback((tabId: string, rootId: string | null) => setPrefs((p) => {
+    const tab = p.tabs.find((t) => t.id === tabId);
+    if (!tab) return p;
+    return { ...p, activeTabId: tabId, tabs: tab.kind === 'family' && tabId !== HOME_TAB_ID && rootId ? p.tabs.map((t) => (t.id === tabId ? { ...tab, rootId } : t)) : p.tabs };
+  }), []);
+
   const openConnectionTab = useCallback((fromId: string | null, toId: string | null) => setPrefs((p) => {
     const from = fromId === p.meId ? null : fromId;
     const existing = toId ? p.tabs.find((t) => t.kind === 'connection' && t.fromId === from && t.toId === toId) : undefined;
@@ -144,5 +151,5 @@ export function useViewPrefs() {
     tabs: p.tabs.map((t) => (t.id === p.activeTabId && t.kind === 'family' ? { ...t, view: loadView({ ...t.view, ...change }) } : t)),
   })), []);
 
-  return { prefs, activeTab, setMe, activateTab, closeTab, closeTabs, openFamilyTab, navigateTo, openConnectionTab, changeView };
+  return { prefs, activeTab, setMe, activateTab, closeTab, closeTabs, openFamilyTab, navigateTo, showTab, openConnectionTab, changeView };
 }

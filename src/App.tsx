@@ -4,6 +4,8 @@ import { useTheme, type Theme } from './hooks/useTheme';
 import { computeLayout } from './lib/layout';
 import { computeStats } from './lib/stats';
 import { addRelative, createPerson, createRelative, createUnknownRelative, deletePerson, removeRelative, updatePersonDetails, withParentForSiblings, withSecondParent, type EditResult, type RelativeKind } from './lib/treeEdits';
+import { useBackHandler } from './hooks/useBackHandler';
+import { loadRecentPeople, rememberRecentPerson } from './lib/recentPeople';
 import { StartScreen } from './components/StartScreen';
 import { WhoAreYouDialog } from './components/WhoAreYouDialog';
 import { ContextMenu, type ContextMenuItem } from './components/ContextMenu';
@@ -40,6 +42,9 @@ import { unionKey, type Gender, type GraveDetails, type UnionDetails } from './t
 
 const AUTO_REFRESH_MS = 5 * 60_000;
 const AUTO_REFRESH_CHECK_MS = 30_000;
+const UNDO_TOAST_MS = 8000;
+const NAV_HISTORY_LIMIT = 50;
+const relationRoles: Record<RelativeKind, string> = { parents: 'rodzicem', children: 'dzieckiem', spouses: 'małżonkiem', siblings: 'rodzeństwem' };
 
 interface ExplorerProps {
   controller: FamilyTreeController & { tree: NonNullable<FamilyTreeController['tree']> };
@@ -71,7 +76,7 @@ function useUndoShortcuts(undo: () => void, redo: () => void) {
 function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
   const { tree, warnings, dirty, canUndo, canRedo, commit, undo, redo, reset, dismissWarnings, setNotionLink, updateUnion, updateGrave, updatePhoto } = controller;
   const { people } = tree;
-  const { prefs: view, activeTab, setMe, activateTab, closeTab, closeTabs, openFamilyTab, navigateTo, openConnectionTab, changeView } = useViewPrefs();
+  const { prefs: view, activeTab, setMe, activateTab, closeTab, closeTabs, openFamilyTab, navigateTo, showTab, openConnectionTab, changeView } = useViewPrefs();
   const meId = view.meId && people.has(view.meId) ? view.meId : null;
   const [changingMe, setChangingMe] = useState(false);
   const familyTab = activeTab.kind === 'family' ? activeTab : null;
@@ -99,9 +104,11 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
   const [notionExportOpen, setNotionExportOpen] = useState(false);
   const [closeDialogOpen, setCloseDialogOpen] = useState(false);
   const [cemeteriesOpen, setCemeteriesOpen] = useState(false);
-  const [unsavedFormPrompt, setUnsavedFormPrompt] = useState(false);
-  // A form still open with changes would otherwise be left out of the save without a word.
-  const openNotionDialog = useCallback(() => { if (changedForms().length) setUnsavedFormPrompt(true); else setNotionDialogOpen(true); }, []);
+  // Moving on (to another person, another tab, saving to Notion) while a form has unsaved changes first asks whether to save or drop them,
+  // rather than losing them or leaving them out of the save without a word.
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const leaveForms = useCallback((action: () => void) => { if (changedForms().length) setPendingLeave(() => action); else action(); }, []);
+  const openNotionDialog = useCallback(() => leaveForms(() => setNotionDialogOpen(true)), [leaveForms]);
   // A Notion tree needs the Groby database (found through Osoby.Grób) to keep graves; a tree from a file keeps them locally.
   const gravesEnabled = !notionLink || Boolean(notionLink.gravesDataSourceId);
   const describeSpouseUnion = useCallback((personId: string, spouseId: string) => describeUnion({ ...tree.unions[unionKey(personId, spouseId)], ending: notionLink?.unions[unionKey(personId, spouseId)]?.ending }), [tree.unions, notionLink]);
@@ -192,12 +199,49 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
   const drawerPerson = drawerId ? people.get(drawerId) ?? null : null;
 
   const focus = useCallback((id: string) => setFocusRequest((previous) => ({ id, nonce: (previous?.nonce ?? 0) + 1 })), []);
-  const select = useCallback((id: string | null) => { setSelectedId(id); setEditingId(null); if (id) setDrawerId(id); }, []);
+  const selectNow = useCallback((id: string | null) => { setSelectedId(id); setEditingId(null); if (id) setDrawerId(id); }, []);
+  const closeNow = useCallback(() => { setSelectedId(null); setEditingId(null); }, []);
+  const select = useCallback((id: string | null) => leaveForms(() => selectNow(id)), [leaveForms, selectNow]);
+  const close = useCallback(() => leaveForms(closeNow), [leaveForms, closeNow]);
   // Going to a person (search, relative lists, double-click) shows their family in this tab; "Moje drzewo" and connection tabs open a new tab instead.
-  const selectAndFocus = useCallback((id: string) => { select(id); navigateTo(id); }, [select, navigateTo]);
+  const selectAndFocus = useCallback((id: string) => leaveForms(() => { selectNow(id); navigateTo(id); }), [leaveForms, selectNow, navigateTo]);
   // "Drzewo tej osoby" always gives the person a tab of their own (or switches to it).
-  const openFamily = useCallback((id: string) => { select(id); openFamilyTab(id); }, [select, openFamilyTab]);
-  const close = useCallback(() => { setSelectedId(null); setEditingId(null); }, []);
+  const openFamily = useCallback((id: string) => leaveForms(() => { selectNow(id); openFamilyTab(id); }), [leaveForms, selectNow, openFamilyTab]);
+  const switchTab = useCallback((id: string) => leaveForms(() => { activateTab(id); closeNow(); }), [leaveForms, activateTab, closeNow]);
+
+  // Back returns to the tree shown before, in this tab or another, once nothing is open on top of it.
+  const here = { tabId: activeTab.id, rootId: familyTab?.rootId ?? null };
+  const navHistory = useRef<{ tabId: string; rootId: string | null }[]>([]);
+  const lastPlace = useRef(here);
+  const goingBack = useRef(false);
+  useEffect(() => {
+    const previous = lastPlace.current;
+    if (previous.tabId === here.tabId && previous.rootId === here.rootId) return;
+    if (!goingBack.current) navHistory.current = [...navHistory.current.slice(1 - NAV_HISTORY_LIMIT), previous];
+    goingBack.current = false;
+    lastPlace.current = here;
+  }, [here.tabId, here.rootId]);
+  useBackHandler(true, 0, () => {
+    for (let place = navHistory.current.pop(); place; place = navHistory.current.pop()) {
+      if (!view.tabs.some((tab) => tab.id === place!.tabId) || (place.tabId === here.tabId && place.rootId === here.rootId)) continue;
+      goingBack.current = true;
+      showTab(place.tabId, place.rootId);
+      return true;
+    }
+    return false;
+  });
+
+  const [recentIds, setRecentIds] = useState(loadRecentPeople);
+  useEffect(() => { if (drawerId) setRecentIds(rememberRecentPerson(drawerId)); }, [drawerId]);
+
+  const [undoToast, setUndoToast] = useState<{ message: string; nonce: number } | null>(null);
+  const showUndoToast = useCallback((message: string) => setUndoToast((previous) => ({ message, nonce: (previous?.nonce ?? 0) + 1 })), []);
+  useEffect(() => {
+    if (!undoToast) return;
+    const timer = window.setTimeout(() => setUndoToast(null), UNDO_TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [undoToast]);
+  const [relationRemoval, setRelationRemoval] = useState<{ personId: string; kind: RelativeKind; otherId: string } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; personId: string | null } | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<string | null>(null);
   const [connectionFromId, setConnectionFromId] = useState<string | null>(null);
@@ -219,17 +263,18 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
 
   // Set while the person just added is being filled in; cancelling that form removes them again.
   const [newPersonId, setNewPersonId] = useState<string | null>(null);
-  const addPerson = useCallback(() => {
+  const addPerson = useCallback(() => leaveForms(() => {
     const { people: next, id } = createPerson(people, { name: 'Nowa osoba', gender: 'U' });
     commit(next);
-    selectAndFocus(id);
+    selectNow(id);
+    navigateTo(id);
     setEditingId(id);
     setNewPersonId(id);
-  }, [people, commit, selectAndFocus]);
+  }), [leaveForms, people, commit, selectNow, navigateTo]);
 
   // A tree loaded from Notion always asks first: closing drops the local copy, and getting it back means importing again.
-  const goHome = useCallback(() => { activateTab(HOME_TAB_ID); close(); }, [activateTab, close]);
-  const chooseMe = useCallback((id: string) => { setMe(id); setChangingMe(false); close(); }, [setMe, close]);
+  const goHome = useCallback(() => switchTab(HOME_TAB_ID), [switchTab]);
+  const chooseMe = useCallback((id: string) => { setMe(id); setChangingMe(false); closeNow(); }, [setMe, closeNow]);
   const createMe = useCallback((givenNames: string, surname: string, gender: Gender) => {
     const { people: next, id } = createPerson(people, { name: composeName({ honorific: '', givenNames, birthSurname: surname, marriedSurname: '' }), givenNames, birthSurname: surname, marriedSurname: '', gender });
     commit(next);
@@ -248,7 +293,7 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
       ...(meId && !isMe ? [{ label: 'Powiązanie ze mną', icon: <Link2 />, onSelect: () => openConnectionTab(null, personId) }] : []),
       { label: 'Powiązanie z inną osobą', icon: <Waypoints />, onSelect: () => setConnectionFromId(personId) },
       'separator',
-      { label: 'Edytuj dane', icon: <Pencil />, onSelect: () => { select(personId); setEditingId(personId); } },
+      { label: 'Edytuj dane', icon: <Pencil />, onSelect: () => leaveForms(() => { selectNow(personId); setEditingId(personId); }) },
       'separator',
       { label: 'Usuń…', icon: <Trash2 />, danger: true, onSelect: () => setDeleteCandidate(personId) },
     ];
@@ -322,28 +367,28 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
     const withRelatives = (result: EditResult, relativeId: string | undefined, kind: RelativeKind, secondParentId?: string | null, siblingIds?: string[]) => (kind === 'children' ? withSecondParent(result, relativeId, secondParentId) : kind === 'parents' ? withParentForSiblings(result, relativeId, siblingIds) : result);
     return {
       onStartEdit: () => setEditingId(id),
-      onCancelEdit: () => { setEditingId(null); if (id === newPersonId) { commit(deletePerson(people, id)); setNewPersonId(null); close(); } },
+      onCancelEdit: () => { setEditingId(null); if (id === newPersonId) { commit(deletePerson(people, id)); setNewPersonId(null); closeNow(); } },
       onSaveDetails: (details, grave) => {
         commit(updatePersonDetails(people, id, details));
         if (grave && JSON.stringify(grave.details) !== JSON.stringify(tree.graves[grave.id] ?? null)) updateGrave(grave.id, grave.details);
         setEditingId(null);
         if (id === newPersonId) setNewPersonId(null);
       },
-      onDelete: () => { commit(deletePerson(people, id)); close(); },
+      onDelete: () => { const name = people.get(id) ? displayName(people.get(id)!) : ''; commit(deletePerson(people, id)); closeNow(); showUndoToast(`Usunięto: ${name}`); },
       onAddRelation: (kind, otherId, secondParentId, siblingIds) => apply(withRelatives(addRelative(people, id, kind, otherId), otherId, kind, secondParentId, siblingIds)),
       onCreateRelative: (kind, names, gender, secondParentId, siblingIds) => { const created = createRelative(people, id, kind, names, gender); return apply(withRelatives(created, created.ok ? created.id : undefined, kind, secondParentId, siblingIds)); },
       onCreateUnknownRelative: (kind, gender, secondParentId, siblingIds) => { const created = createUnknownRelative(people, id, kind, gender); return apply(withRelatives(created, created.ok ? created.id : undefined, kind, secondParentId, siblingIds)); },
-      onRemoveRelation: (kind, otherId) => commit(removeRelative(people, id, kind, otherId)),
+      onRemoveRelation: (kind, otherId) => setRelationRemoval({ personId: id, kind, otherId }),
     };
-  }, [drawerId, people, commit, close, newPersonId, tree.graves, updateGrave]);
+  }, [drawerId, people, commit, closeNow, newPersonId, tree.graves, updateGrave, showUndoToast]);
 
   return (
     <PhotosContext.Provider value={photosContext}>
     <div className="flex h-full flex-col">
-      <TopBar people={people} stats={stats} sourceName={tree.sourceName} theme={theme} canUndo={canUndo} canRedo={canRedo} notionPending={notionPending} notionConflicts={notionConflicts} refreshing={refreshing} onRefresh={() => (notionPending ? setRefreshConfirmOpen(true) : void refreshFromNotion())} onOpenNotion={openNotionDialog} onConnectNotion={() => setNotionExportOpen(true)} onGoHome={goHome} onChangeMe={() => setChangingMe(true)} onToggleTheme={onToggleTheme} onSelect={selectAndFocus} onAddPerson={addPerson} onUndo={undo} onRedo={redo} onReset={handleReset} onExportGedcom={exportGedcom} onShowCemeteries={() => setCemeteriesOpen(true)} />
-      <TabBar tabs={tabInfos} activeId={activeTab.id} onActivate={(id) => { activateTab(id); close(); }} onClose={closeTab} onMenu={(id, x, y) => setTabMenu({ id, x, y })} />
+      <TopBar people={people} stats={stats} sourceName={tree.sourceName} theme={theme} canUndo={canUndo} canRedo={canRedo} notionPending={notionPending} notionConflicts={notionConflicts} refreshing={refreshing} onRefresh={() => (notionPending ? setRefreshConfirmOpen(true) : void refreshFromNotion())} onOpenNotion={openNotionDialog} onConnectNotion={() => setNotionExportOpen(true)} onGoHome={goHome} onChangeMe={() => setChangingMe(true)} onToggleTheme={onToggleTheme} onSelect={selectAndFocus} recentIds={recentIds} onAddPerson={addPerson} onUndo={undo} onRedo={redo} onReset={handleReset} onExportGedcom={exportGedcom} onShowCemeteries={() => setCemeteriesOpen(true)} />
+      <TabBar tabs={tabInfos} activeId={activeTab.id} onActivate={switchTab} onClose={closeTab} onMenu={(id, x, y) => setTabMenu({ id, x, y })} />
       <main className="relative flex-1 overflow-hidden">
-        <FamilyGraph people={visible} layout={layout} selectedId={activeSelectedId && visible.has(activeSelectedId) ? activeSelectedId : null} focusRequest={focusRequest} theme={theme} viewKey={viewKey} contentKey={contentKey} unionKindOf={unionKindOf} onSelect={select} onOpenFamily={selectAndFocus} onNodeMenu={(personId, x, y) => { if (isPhoneLayout()) return; select(personId); setMenu({ x, y, personId }); }} onPaneMenu={(x, y) => { if (!isPhoneLayout()) setMenu({ x, y, personId: null }); }} />
+        <FamilyGraph people={visible} layout={layout} selectedId={activeSelectedId && visible.has(activeSelectedId) ? activeSelectedId : null} focusRequest={focusRequest} theme={theme} viewKey={viewKey} contentKey={contentKey} unionKindOf={unionKindOf} onSelect={select} onOpenFamily={selectAndFocus} onNodeMenu={(personId, x, y) => { if (isPhoneLayout()) return; select(personId); setMenu({ x, y, personId }); }} onPaneMenu={(x, y) => { if (!isPhoneLayout()) setMenu({ x, y, personId: null }); }} onCenter={rootId ? () => focus(rootId) : undefined} centerLabel={rootId && people.has(rootId) ? `Wyśrodkuj: ${displayName(people.get(rootId)!)}` : undefined} />
         {people.size > 0 && <ViewControls connection={connection && connectWithId && connectFromId ? { fromName: connectFromId === meId ? 'Ja' : displayName(people.get(connectFromId)!), fromIsMe: connectFromId === meId, name: displayName(people.get(connectWithId)!), description: describeRelationship(connection) } : undefined} view={familyView} countFor={countFor} isMine={activeTab.id === HOME_TAB_ID} rootName={rootId && people.has(rootId) ? displayName(people.get(rootId)!) : undefined} shownCount={visible.size} totalCount={people.size} onViewChange={changeView} onCenterRoot={rootId ? () => focus(rootId) : undefined} />}
         {people.size === 0 && <EmptyTree onAddPerson={addPerson} />}
         <WarningBanner warnings={warnings} onDismiss={dismissWarnings} />
@@ -359,15 +404,26 @@ function Explorer({ controller, theme, onToggleTheme }: ExplorerProps) {
           <button type="button" onClick={() => location.reload()} className="shrink-0 font-medium text-zinc-900 underline underline-offset-2 dark:text-zinc-100">Odśwież teraz</button>
         </div>
       )}
-      {unsavedFormPrompt && (
-        <ConfirmDialog title="Zapisać zmiany w formularzu?" confirmLabel="Zapisz i kontynuuj" secondary={{ label: 'Odrzuć zmiany', onSelect: () => { setUnsavedFormPrompt(false); changedForms().forEach((form) => form.discard()); setNotionDialogOpen(true); } }} onConfirm={() => { setUnsavedFormPrompt(false); if (changedForms().every((form) => form.save())) setNotionDialogOpen(true); }} onCancel={() => setUnsavedFormPrompt(false)}>
-          <p>Masz otwarty formularz z niezapisanymi zmianami. Zapisz go, aby trafił do Notion razem z resztą, albo odrzuć te zmiany.</p>
+      {pendingLeave && (
+        <ConfirmDialog title="Zapisać zmiany w formularzu?" confirmLabel="Zapisz" secondary={{ label: 'Odrzuć zmiany', onSelect: () => { setPendingLeave(null); changedForms().forEach((form) => form.discard()); pendingLeave(); } }} onConfirm={() => { setPendingLeave(null); if (changedForms().every((form) => form.save())) pendingLeave(); }} onCancel={() => setPendingLeave(null)}>
+          <p>Masz otwarty formularz z niezapisanymi zmianami. Zapisz go albo odrzuć zmiany, zanim przejdziesz dalej.</p>
         </ConfirmDialog>
+      )}
+      {relationRemoval && people.has(relationRemoval.personId) && people.has(relationRemoval.otherId) && (
+        <ConfirmDialog title="Usunąć powiązanie?" confirmLabel="Usuń" danger onConfirm={() => { commit(removeRelative(people, relationRemoval.personId, relationRemoval.kind, relationRemoval.otherId)); setRelationRemoval(null); showUndoToast('Usunięto powiązanie'); }} onCancel={() => setRelationRemoval(null)}>
+          <p>{displayName(people.get(relationRemoval.otherId)!)} nie będzie już {relationRoles[relationRemoval.kind]} dla: {displayName(people.get(relationRemoval.personId)!)}. Obie osoby zostają w drzewie.</p>
+        </ConfirmDialog>
+      )}
+      {undoToast && (
+        <div key={undoToast.nonce} role="status" className="fixed bottom-4 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-3 rounded-lg bg-zinc-900 py-1.5 pr-1.5 pl-4 text-sm text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900">
+          <span className="whitespace-nowrap">{undoToast.message}</span>
+          <button type="button" onClick={() => { undo(); setUndoToast(null); }} className="h-9 shrink-0 rounded-md bg-white/15 px-3 font-semibold max-sm:h-11 dark:bg-zinc-900/10">Cofnij</button>
+        </div>
       )}
       {cemeteriesOpen && <CemeteriesDialog people={people} graves={tree.graves} meId={meId} withPhotos={Boolean(tree.notion)} onSelectPerson={(id) => { setCemeteriesOpen(false); selectAndFocus(id); }} onSaveGrave={updateGrave} onMerge={mergeGraves} onRemoveGrave={removeGrave} onClose={() => setCemeteriesOpen(false)} />}
       {deleteCandidate && people.has(deleteCandidate) && (
-        <ConfirmDialog title={`Usunąć: ${displayName(people.get(deleteCandidate)!)}?`} confirmLabel="Usuń" danger onConfirm={() => { commit(deletePerson(people, deleteCandidate)); if (selectedId === deleteCandidate) close(); setDeleteCandidate(null); }} onCancel={() => setDeleteCandidate(null)}>
-          <p>Osoba i jej powiązania zostaną usunięte. Możesz cofnąć przez Ctrl+Z.</p>
+        <ConfirmDialog title={`Usunąć: ${displayName(people.get(deleteCandidate)!)}?`} confirmLabel="Usuń" danger onConfirm={() => { const name = displayName(people.get(deleteCandidate)!); commit(deletePerson(people, deleteCandidate)); if (selectedId === deleteCandidate) closeNow(); setDeleteCandidate(null); showUndoToast(`Usunięto: ${name}`); }} onCancel={() => setDeleteCandidate(null)}>
+          <p>Osoba i jej powiązania zostaną usunięte. Możesz to cofnąć.</p>
         </ConfirmDialog>
       )}
       {refreshConfirmOpen && (

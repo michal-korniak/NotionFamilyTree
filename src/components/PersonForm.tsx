@@ -116,7 +116,8 @@ export function PersonForm({ person, isNew = false, onSave, onCancel, notionPage
   };
 
   const [initial] = useState(() => JSON.stringify({ values, graveId, graveValues }));
-  useOpenForm({ isDirty: () => isNew || photoDraft.hasChanges() || JSON.stringify({ values, graveId, graveValues }) !== initial, save: () => submit(), discard: onCancel });
+  const changed = () => photoDraft.hasChanges() || JSON.stringify({ values, graveId, graveValues }) !== initial;
+  useOpenForm({ isDirty: () => isNew || changed(), save: () => submit(), discard: onCancel });
 
   const submit = (event?: FormEvent): boolean => {
     event?.preventDefault();
@@ -134,7 +135,8 @@ export function PersonForm({ person, isNew = false, onSave, onCancel, notionPage
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) submit();
-    else if (event.key === 'Escape') { event.stopPropagation(); onCancel(); }
+    // With changes, Escape is left to the panel, which asks before closing; dropping them on a single key press would lose typing for good.
+    else if (event.key === 'Escape' && !changed()) { event.stopPropagation(); onCancel(); }
   };
 
   return (
